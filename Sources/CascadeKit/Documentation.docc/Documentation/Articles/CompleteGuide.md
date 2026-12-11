@@ -114,6 +114,10 @@ let repository = request.make(UserRepositoryKey.self)
 - A transient service is built on every resolution and has no shutdown.
 - A singleton factory runs under root `DependencyValues`: no overrides, with its own container bound. A caller's override is never captured in a cached instance. A transient factory sees its caller's values.
 
+Lazy initialization runs factories synchronously outside storage and cell locks. Recursive dependency lookups (including uncached test defaults) and cycles spanning concurrent cached builds trap instead of deadlocking; arbitrary external waits are outside cycle detection.
+
+Re-registering an initialized singleton retires it and runs its shutdown hook exactly once, so the next lookup uses the replacement. Stop resolution and service use before re-registering or shutting down. Hooks run outside locks in unspecified order; request shutdown only drains request-owned services, leaving the application untouched.
+
 ### Resolving
 
 | Method | When nothing is registered |

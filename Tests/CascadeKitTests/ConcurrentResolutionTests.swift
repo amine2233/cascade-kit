@@ -1,4 +1,5 @@
 import Dispatch
+import Foundation
 import Synchronization
 import Testing
 @testable import CascadeKit
@@ -108,16 +109,16 @@ private enum OptionalResolutionKey: DependencyKey {
 @Suite
 struct ConcurrentResolutionTests {
     @Test
-    func contendedSingletonPublishesExactlyOnce() {
+    func contendedSingletonPublishesExactlyOnce() async {
         let app = AppScope()
         let control = BuildControl()
         app.register(ResolutionServiceKey.self) { _ in control.build() }
-        checkContendedBuild(control) { app.make(ResolutionServiceKey.self) }
+        await checkContendedBuild(control) { app.make(ResolutionServiceKey.self) }
     }
 
     @Test
-    func contendedDefaultPublishesExactlyOnce() {
-        checkContendedBuild(ContendedDefaultKey.control) {
+    func contendedDefaultPublishesExactlyOnce() async {
+        await checkContendedBuild(ContendedDefaultKey.control) {
             DependencyValues.current[ContendedDefaultKey.self]
         }
     }
@@ -125,37 +126,49 @@ struct ConcurrentResolutionTests {
     private func checkContendedBuild(
         _ control: BuildControl,
         resolve: @escaping @Sendable () -> ResolutionService
-    ) {
-        let queue = DispatchQueue(label: "CascadeKit.contended-build", attributes: .concurrent)
-        let workers = DispatchGroup()
-        let results = ResolutionResults()
-        let contenderStarted = DispatchSemaphore(value: 0)
+    ) async {
+        // The coordinator suspends the test task instead of blocking its
+        // cooperative executor. Dedicated workers can run even when the
+        // runner has very few cooperative/GCD threads available.
+        let report = await onResolutionThread {
+            let workers = DispatchGroup()
+            let results = ResolutionResults()
+            let contenderStarted = DispatchSemaphore(value: 0)
 
-        queue.async(group: workers) {
-            results.append(resolve())
+            startResolutionWorker(in: workers) {
+                results.append(resolve())
+            }
+            let firstStarted = control.started.wait(timeout: .now() + .seconds(10))
+
+            startResolutionWorker(in: workers) {
+                contenderStarted.signal()
+                results.append(resolve())
+            }
+            let secondStarted = contenderStarted.wait(timeout: .now() + .seconds(10))
+            control.release.leave()
+
+            let completed = workers.wait(timeout: .now() + .seconds(10))
+            return (
+                firstStarted: firstStarted == .success,
+                secondStarted: secondStarted == .success,
+                completed: completed == .success,
+                builds: control.builds.count,
+                values: results.all
+            )
         }
-        let firstStarted = control.started.wait(timeout: .now() + .seconds(10))
 
-        queue.async(group: workers) {
-            contenderStarted.signal()
-            results.append(resolve())
-        }
-        let secondStarted = contenderStarted.wait(timeout: .now() + .seconds(10))
-        control.release.leave()
-
-        #expect(firstStarted == .success)
-        #expect(secondStarted == .success)
-        #expect(workers.wait(timeout: .now() + .seconds(10)) == .success)
-        #expect(control.builds.count == 1)
-        let values = results.all
-        #expect(values.count == 2)
-        if values.count == 2 {
-            #expect(values[0] === values[1])
+        #expect(report.firstStarted)
+        #expect(report.secondStarted)
+        #expect(report.completed)
+        #expect(report.builds == 1)
+        #expect(report.values.count == 2)
+        if report.values.count == 2 {
+            #expect(report.values[0] === report.values[1])
         }
     }
 
     @Test
-    func concurrentAcyclicFactoriesCanBuildIndependently() {
+    func concurrentAcyclicFactoriesCanBuildIndependently() async {
         let app = AppScope()
         let rendezvous = ResolutionRendezvous()
         app.register(ResolutionServiceKey.self) { _ in
@@ -167,17 +180,19 @@ struct ConcurrentResolutionTests {
             return container.make(ResolutionServiceKey.self)
         }
 
-        let queue = DispatchQueue(label: "CascadeKit.acyclic", attributes: .concurrent)
         let workers = DispatchGroup()
         let results = ResolutionResults()
-        queue.async(group: workers) {
+        startResolutionWorker(in: workers) {
             results.append(app.make(ResolutionServiceKey.self))
         }
-        queue.async(group: workers) {
+        startResolutionWorker(in: workers) {
             results.append(app.make(OtherResolutionServiceKey.self))
         }
 
-        #expect(workers.wait(timeout: .now() + .seconds(10)) == .success)
+        let completed = await onResolutionThread {
+            workers.wait(timeout: .now() + .seconds(10)) == .success
+        }
+        #expect(completed)
         let values = results.all
         #expect(values.count == 2)
         if values.count == 2 {
@@ -339,6 +354,31 @@ struct ConcurrentResolutionTests {
     }
 }
 
+/// Factories are synchronous and may deliberately block on a rendezvous.
+/// Run each on its own OS thread, not the shared cooperative/GCD pool.
+private func startResolutionWorker(
+    in workers: DispatchGroup,
+    _ operation: @escaping @Sendable () -> Void
+) {
+    workers.enter()
+    Thread.detachNewThread {
+        defer { workers.leave() }
+        operation()
+    }
+}
+
+/// Run blocking test coordination outside Swift Testing's cooperative executor.
+/// Only the Sendable result returns to the test task, where assertions run.
+private func onResolutionThread<R: Sendable>(
+    _ operation: @escaping @Sendable () -> R
+) async -> R {
+    await withCheckedContinuation { continuation in
+        Thread.detachNewThread {
+            continuation.resume(returning: operation())
+        }
+    }
+}
+
 /// The timeout is a watchdog, not the synchronization mechanism: if a
 /// regression deadlocks, the subprocess returns successfully and the expected
 /// failure assertion fails instead of hanging for the whole test suite.
@@ -346,9 +386,8 @@ private func runConcurrentCycle(
     _ first: @escaping @Sendable () -> Void,
     second: @escaping @Sendable () -> Void
 ) {
-    let queue = DispatchQueue(label: "CascadeKit.cyclic", attributes: .concurrent)
     let workers = DispatchGroup()
-    queue.async(group: workers, execute: first)
-    queue.async(group: workers, execute: second)
+    startResolutionWorker(in: workers, first)
+    startResolutionWorker(in: workers, second)
     _ = workers.wait(timeout: .now() + .seconds(10))
 }

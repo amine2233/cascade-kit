@@ -33,6 +33,7 @@ The captured `DependencyScope` API is described in <doc:Architecture>. The packa
 
 - ``DependencyKey``
 - ``DependencyValues``
+- ``DependencyScope``
 - ``DependencyContext``
 - ``Dependency``
 

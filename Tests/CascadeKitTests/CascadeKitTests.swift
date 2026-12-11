@@ -830,3 +830,185 @@ struct PropagationTests {
         #expect(result == "override")
     }
 }
+
+// MARK: - Captured scopes
+
+@Suite
+struct CapturedScopeTests {
+    private enum Failure: Error { case expected }
+
+    @Test
+    func captureOutlivesDynamicBindingAndDerives() {
+        let feature = Feature()
+        let scope = withDependencies { $0.greeter = NamedGreeter(name: "outer") } operation: {
+            DependencyScope.current
+        }
+        #expect(feature.run() == "live")
+        let child = scope.derived { $0.greeter = NamedGreeter(name: "child") }
+        #expect(scope.run { feature.run() } == "outer")
+        scope.run {
+            #expect(child.run { feature.run() } == "child")
+            #expect(feature.run() == "outer")
+            #expect(throws: Failure.expected) {
+                try child.run { throw Failure.expected }
+            }
+            #expect(feature.run() == "outer")
+        }
+        #expect(feature.run() == "live")
+    }
+
+    @MainActor
+    @Test
+    func actorIsolationAndGenericResults() async throws {
+        let scope = DependencyScope.capture { $0.greeter = NamedGreeter(name: "actor") }
+        let box = MainActorBox()
+        let returned = await scope.run {
+            MainActor.preconditionIsolated()
+            await Task.yield()
+            box.value += 1
+            return box
+        }
+        #expect(returned === box)
+        #expect(box.value == 1)
+        do {
+            try await scope.run {
+                await Task.yield()
+                #expect(Feature().run() == "actor")
+                throw Failure.expected
+            }
+            Issue.record("Expected error")
+        } catch Failure.expected {}
+        #expect(Feature().run() == "live")
+    }
+
+    @Test
+    func taskPropagationAndCancellation() async {
+        let scope = DependencyScope.capture { $0.greeter = NamedGreeter(name: "captured") }
+        let result = await Task {
+            do {
+                try await scope.run {
+                    async let structured = Feature().run()
+                    let inherited = await Task { Feature().run() }.value
+                    let detached = await Task.detached { scope.run { Feature().run() } }.value
+                    let structuredResult = await structured
+                    #expect(structuredResult == "captured")
+                    #expect(inherited == "captured")
+                    #expect(detached == "captured")
+                    withUnsafeCurrentTask { $0?.cancel() }
+                    try Task.checkCancellation()
+                }
+                Issue.record("Expected cancellation")
+            } catch {
+                #expect(error is CancellationError)
+            }
+            return Feature().run()
+        }.value
+        #expect(result == "live")
+    }
+
+    @Test
+    func concurrentScopesAndDelayedService() async {
+        struct DelayedService: Sendable {
+            func actions() -> AsyncStream<String> {
+                AsyncStream { continuation in
+                    continuation.yield(Feature().run())
+                    continuation.finish()
+                }
+            }
+        }
+        let a = DependencyScope.capture { $0.greeter = NamedGreeter(name: "A") }
+        let b = DependencyScope.capture { $0.greeter = NamedGreeter(name: "B") }
+        let service = DelayedService()
+        async let first = a.run {
+            var actions = service.actions().makeAsyncIterator()
+            return await actions.next()
+        }
+        async let second = b.run {
+            var actions = service.actions().makeAsyncIterator()
+            return await actions.next()
+        }
+        let results = await (first, second)
+        #expect(results.0 == "A")
+        #expect(results.1 == "B")
+        #expect(Feature().run() == "live")
+    }
+
+    private enum FreshKey: DependencyKey {
+        static var liveValue: Connection {
+            Connection()
+        }
+    }
+
+    @Test
+    func isolatedCachesAndContainerBinding() {
+        let app = AppScope()
+        app.register(FreshKey.self) { _ in Connection() }
+        let parent = DependencyScope.capture { $0.container = app }
+        let (preview, test) = parent.run {
+            (DependencyScope.isolatedPreview(), DependencyScope.isolatedTest())
+        }
+        let p = preview.run { DependencyValues.current[FreshKey.self] }
+        #expect(preview.derived { _ in }.run { DependencyValues.current[FreshKey.self] } === p)
+        #expect(DependencyScope.isolatedPreview().run { DependencyValues.current[FreshKey.self] } !== p)
+        #expect(test.run { DependencyValues.current[FreshKey.self] } !== p)
+        #expect(p !== app.make(FreshKey.self))
+        let rebound = preview.derived { $0.container = app }
+        #expect(rebound.run { DependencyValues.current[FreshKey.self] } === app.make(FreshKey.self))
+        let override = Connection()
+        #expect(rebound.derived { $0[FreshKey.self] = override }
+            .run { DependencyValues.current[FreshKey.self] } === override)
+        #expect(rebound.run { DependencyScope.current }
+            .run { DependencyValues.current[FreshKey.self] } === app.make(FreshKey.self))
+    }
+
+    @Test
+    func replacementRetiresSingletonAndRequestOwnsOnlyItsServices() {
+        let app = AppScope()
+        let request = RequestScope(application: app)
+        let closed = Counter()
+        app.register(ConnectionKey.self, onShutdown: { _ in closed.increment() }) { _ in Connection() }
+        let first = app.make(ConnectionKey.self)
+        app.register(ConnectionKey.self, onShutdown: { _ in closed.increment() }) { _ in Connection() }
+        #expect(closed.value == 1)
+        #expect(app.make(ConnectionKey.self) !== first)
+        request
+            .register(RepoKey.self, onShutdown: { _ in
+                closed.increment()
+            }) { Repo(conn: $0.make(ConnectionKey.self)) }
+        _ = request.make(RepoKey.self)
+        request.shutdown()
+        #expect(closed.value == 2)
+        app.shutdown()
+        #expect(closed.value == 3)
+    }
+
+    @Test
+    func uncachedTestCycleTraps() async {
+        await #expect(processExitsWith: .failure) {
+            withDependencies { $0.context = .test } operation: {
+                _ = DependencyValues.current[SelfReferencingKey.self]
+            }
+        }
+    }
+
+    @Test
+    func crossThreadSingletonCycleTraps() async {
+        await #expect(processExitsWith: .failure) {
+            let app = AppScope()
+            let a = DispatchSemaphore(value: 0)
+            let b = DispatchSemaphore(value: 0)
+            app.register(ConnectionKey.self) { c in
+                a.signal()
+                b.wait()
+                return c.make(RepoKey.self).conn
+            }
+            app.register(RepoKey.self) { c in
+                b.signal()
+                a.wait()
+                return Repo(conn: c.make(ConnectionKey.self))
+            }
+            DispatchQueue.global().async { _ = app.make(ConnectionKey.self) }
+            _ = app.make(RepoKey.self)
+        }
+    }
+}

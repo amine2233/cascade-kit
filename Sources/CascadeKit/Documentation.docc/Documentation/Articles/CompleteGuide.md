@@ -43,7 +43,7 @@ For each read, in order:
 2. A registration on the bound `container`, if one is bound.
 3. The context default: `liveValue`, `previewValue` or `testValue`.
 
-In the `.test` context a container is ignored unless you bind it inside `withTestDependencies`, so a test that forgets an override reaches `testValue` instead of a real registration.
+Inside `withTestDependencies`, an inherited container is cleared unless you bind it again, so a test that forgets an override reaches `testValue` instead of a real registration.
 
 ```swift
 await withTestDependencies {
@@ -55,9 +55,9 @@ await withTestDependencies {
 
 ## Default value lifetimes
 
-- `liveValue` and `previewValue` are built once per process, even under concurrent first use.
+- By default, `liveValue` and `previewValue` are built once per process, even under concurrent first use; isolated scopes instead use their own fresh default cache.
 - `testValue` is built once per `withTestDependencies` scope. Two reads in one scope return the same instance, so a stateful stub keeps its state. A new scope gets a new instance, and a nested `withDependencies` shares its parent's cache.
-- A default that reads its own key traps with `Recursive resolution of <Key>` instead of overflowing the stack.
+- Bare `.test` without a test or isolated scope stays uncached. Recursive defaults and cycles between cached factories trap instead of overflowing the stack or deadlocking.
 
 ## Scoped overrides
 
@@ -83,11 +83,13 @@ The binding ends when the operation returns or throws. The async overloads take 
 Where they do not, capture the values and bind them again:
 
 ```swift
-let values = DependencyValues.current
+let scope = DependencyScope.capture()
 Task.detached {
-    await DependencyValues.$current.withValue(values) { await effect() }
+    await scope.run { await effect() }
 }
 ```
+
+For retained isolated defaults use `DependencyScope.isolatedPreview()` or `DependencyScope.isolatedTest()`. See <doc:Architecture> for cache ownership and derivation.
 
 ## Containers
 
@@ -124,10 +126,11 @@ A factory that resolves its own key traps with `Recursive resolution of <Key>`.
 
 ### Shutdown
 
-`register(_:lifetime:onShutdown:_:)` takes a hook that runs once for each singleton that was built when `shutdown()` is called. Hooks run outside the storage lock.
+`register(_:lifetime:onShutdown:_:)` takes a hook that runs once for each singleton that was built when `shutdown()` is called. Hooks run outside storage and cell locks. Replacing a registration retires its previously built singleton and invokes its hook once; the next lookup uses the new registration. Unbuilt registrations and transient values do not receive singleton hooks. Hook order is unspecified; arrange any dependent teardown explicitly. Stop all use and resolution before replacing registrations or shutting down.
 
 ```swift
-app.shutdown()
+request.shutdown() // request-owned services only
+app.shutdown()     // after all requests and service use have ended
 ```
 
 ## Using both styles together

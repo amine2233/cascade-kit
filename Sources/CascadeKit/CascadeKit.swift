@@ -136,7 +136,7 @@ public struct DependencyValues: Sendable {
                         key: ObjectIdentifier(key)
                     )
                     return ResolutionStack.withResolution(id, keyName: String(describing: K.self)) {
-                        Self.makeDefault(key, context)
+                        Self.makeDefault(key, self.context)
                     }
                 }
 

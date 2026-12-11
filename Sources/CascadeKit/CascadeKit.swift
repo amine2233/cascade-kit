@@ -181,7 +181,8 @@ private let _defaultCells = DefaultCells()
 ///   3. Otherwise the context default (`liveValue`/`previewValue`/`testValue`),
 ///      built once for `.live`/`.preview` per process, and once per
 ///      `withTestDependencies` scope for `.test` (fresh on each read when
-///      `context` is set to `.test` without that scope).
+///      `context` is set to `.test` without that scope). Isolated dependency
+///      scopes have their own cache across all contexts.
 public struct DependencyValues: Sendable {
     /// The values in effect for the current task. Bound by `withDependencies`.
     @TaskLocal public static var current = DependencyValues()
@@ -199,6 +200,9 @@ public struct DependencyValues: Sendable {
     /// The `testValue` cache of the enclosing `withTestDependencies` scope.
     private var testDefaults: DefaultCells?
 
+    /// A scope-owned cache, shared by captured and derived values across contexts.
+    private var isolatedDefaults: DefaultCells?
+
     public init() {}
 
     /// Starts a new `.test` scope: unoverridden `testValue`s are built once per
@@ -206,7 +210,16 @@ public struct DependencyValues: Sendable {
     mutating func beginTestScope() {
         context = .test
         container = nil
+        isolatedDefaults = nil
         testDefaults = DefaultCells()
+    }
+
+    /// Starts an isolated default-cache scope without an inherited container.
+    mutating func beginIsolatedScope(_ context: DependencyContext) {
+        self.context = context
+        container = nil
+        testDefaults = nil
+        isolatedDefaults = DefaultCells()
     }
 
     /// Reads or writes the value for `key`.
@@ -223,7 +236,9 @@ public struct DependencyValues: Sendable {
             }
             // Nothing registered: fall back to the context default.
             let cells: DefaultCells
-            if context == .test {
+            if let isolatedDefaults {
+                cells = isolatedDefaults
+            } else if context == .test {
                 guard let testDefaults else {
                     return Self.makeDefault(key, context)
                 }
@@ -318,11 +333,7 @@ public func withDependencies<R>(
     _ mutate: (inout DependencyValues) -> Void,
     operation: () throws -> R
 ) rethrows -> R {
-    var values = DependencyValues.current
-    mutate(&values)
-    return try DependencyValues.$current.withValue(values) {
-        try operation()
-    }
+    try DependencyScope.capture(mutate).run(operation)
 }
 
 /// Async overload of `withDependencies`. `operation` runs on the caller's actor.
@@ -332,26 +343,7 @@ public func withDependencies<R>(
     _ mutate: (inout DependencyValues) -> Void,
     operation: () async throws -> R
 ) async rethrows -> R {
-    var values = DependencyValues.current
-    mutate(&values)
-    return try await bind(values, isolation: isolation, operation: operation)
-}
-
-/// Binds `values` for the async `operation`, which keeps the caller's actor.
-/// Swift 6.4 deprecates the `isolation:` overload of `withValue` because its
-/// default already runs on the caller's context.
-private func bind<R>(
-    _ values: DependencyValues,
-    isolation: isolated (any Actor)?,
-    operation: () async throws -> R
-) async rethrows -> R {
-#if compiler(>=6.4)
-    try await DependencyValues.$current.withValue(values) {
-        try await operation()
-    }
-#else
-    try await DependencyValues.$current.withValue(values, operation: operation, isolation: isolation)
-#endif
+    try await DependencyScope.capture(mutate).run(isolation: isolation, operation)
 }
 
 /// Test-focused sugar: switches the context to `.test` (so unoverridden keys

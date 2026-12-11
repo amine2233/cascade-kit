@@ -70,20 +70,31 @@ The DocC catalog is in `Sources/CascadeKit/Documentation.docc`: a getting starte
 
 ## Skill and examples
 
-`skills/cascade-kit` is an agent skill that creates and extends projects with CascadeKit. Its `references/examples/` holds four runnable packages, each with its own `Package.swift` so the library stays dependency free:
+[CascadeKit agent skill](skills/cascade-kit/SKILL.md) teaches dependency injection, test and preview overrides, app and request lifetimes, and v3 captured scopes. It includes focused Swift examples and four standalone packages targeting the v2 release:
 
 - `CLI`: swift-argument-parser command-line tool.
 - `VaporServer`: Vapor server with a request scope per request.
 - `HummingbirdTodo`: Hummingbird 2 server.
 - `MCP`: stdio MCP server built on the Swift MCP SDK.
 
-Install the skill with [skills.sh](https://skills.sh):
+Install the skill into a project for Claude Code, Codex, and Gemini CLI with [skills.sh](https://skills.sh).
 
 ```bash
-npx skills add amine2233/cascade-kit
+npx skills add amine2233/cascade-kit --skill cascade-kit -a claude-code -a codex -a gemini-cli
 ```
 
-or as a Claude Code plugin:
+To install the skill from a local checkout, run `npx skills add /path/to/cascade-kit --skill cascade-kit -a claude-code -a codex -a gemini-cli` from the destination project.
+
+### Use in Codex and Gemini CLI
+
+Both agents discover the project skill at `.agents/skills/cascade-kit/SKILL.md` after installation. Start the agent from the destination project.
+
+- **Codex** — Type `$cascade-kit Add a testable API client to this Swift package` in the prompt. You can also select the skill from `/skills`. [Codex skill invocation](https://developers.openai.com/blog/eval-skills)
+- **Gemini CLI** — Run `/skills list` to confirm that `cascade-kit` appears. Use `/skills reload` if you installed it during the session. Ask “Use the cascade-kit skill to add a testable API client to this Swift package” and approve activation if prompted. [Gemini CLI skills](https://geminicli.com/docs/cli/skills/)
+
+### Claude Code plugin
+
+You can also install it as a Claude Code plugin.
 
 ```bash
 /plugin marketplace add amine2233/cascade-kit

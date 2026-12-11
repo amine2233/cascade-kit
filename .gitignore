@@ -14,3 +14,5 @@ public
 /skills/*/references/examples/*/.build
 /skills/*/references/examples/*/.swiftpm
 mise.local.toml
+/factory/jobs/
+/.worktrees/

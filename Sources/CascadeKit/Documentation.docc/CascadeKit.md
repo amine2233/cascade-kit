@@ -19,6 +19,9 @@ The package has no dependencies and requires iOS 18 or macOS 15.
 - <doc:GettingStarted>
 - <doc:CompleteGuide>
 - <doc:MigratingFromV1>
+- <doc:MigratingFromV2>
+- <doc:Architecture>
+- <doc:ExecutionExamples>
 
 ### Examples
 
@@ -28,6 +31,7 @@ The package has no dependencies and requires iOS 18 or macOS 15.
 
 - ``DependencyKey``
 - ``DependencyValues``
+- ``DependencyScope``
 - ``DependencyContext``
 - ``Dependency``
 

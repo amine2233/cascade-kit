@@ -43,7 +43,7 @@ For each read, in order:
 2. A registration on the bound `container`, if one is bound.
 3. The context default: `liveValue`, `previewValue` or `testValue`.
 
-In the `.test` context a container is ignored unless you bind it inside `withTestDependencies`, so a test that forgets an override reaches `testValue` instead of a real registration.
+Inside `withTestDependencies`, an inherited container is cleared unless you bind it again, so a test that forgets an override reaches `testValue` instead of a real registration.
 
 ```swift
 await withTestDependencies {
@@ -83,11 +83,13 @@ The binding ends when the operation returns or throws. The async overloads take 
 Where they do not, capture the values and bind them again:
 
 ```swift
-let values = DependencyValues.current
+let scope = DependencyScope.capture()
 Task.detached {
-    await DependencyValues.$current.withValue(values) { await effect() }
+    await scope.run { await effect() }
 }
 ```
+
+For retained isolated defaults use `DependencyScope.isolatedPreview()` or `DependencyScope.isolatedTest()`. See <doc:Architecture> for cache ownership and derivation.
 
 ## Containers
 

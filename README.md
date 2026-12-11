@@ -8,6 +8,7 @@ Dependency injection for Swift with two setup styles that work together: implici
 - `AppScope`, `RequestScope`, `register` / `make` / `resolve`: explicit scoped container with singleton and transient lifetimes and shutdown hooks.
 - Bind a container with `withDependencies { $0.container = app }` and `@Dependency` returns its registrations.
 - `withDependencies` and `withTestDependencies` for scoped overrides.
+- New in unreleased 3.0.0: `DependencyScope` captures bindings for later execution, including isolated preview/test caches.
 - `ServiceStorage`: thread-safe, type-keyed storage with shutdown hooks.
 
 ## Install
@@ -46,9 +47,26 @@ await withTestDependencies {
 }
 ```
 
+## Captured execution (v3, unreleased)
+
+```swift
+let scope = DependencyScope.isolatedPreview {
+    $0.apiClient = APIClientStub(items: [.sample])
+}
+// Later, even after the creation binding ends:
+await scope.run {
+    await feature.load()
+}
+```
+
+Scopes copy bindings, not reference values, and never own container shutdown.
+See the [architecture](Sources/CascadeKit/Documentation.docc/Documentation/Articles/Architecture.md),
+[v2 migration guide](Sources/CascadeKit/Documentation.docc/Documentation/Articles/MigratingFromV2.md)
+and [ReduxKit integration](Sources/CascadeKit/Documentation.docc/Documentation/Articles/ExecutionExamples.md).
+
 ## Documentation
 
-The DocC catalog is in `Sources/CascadeKit/Documentation.docc`: a getting started article, a complete guide, a v1 to v2 migration guide and the examples overview. Build it with `mise run build_documentations`.
+The DocC catalog is in `Sources/CascadeKit/Documentation.docc`: a getting started article, a complete guide, architecture documentation, both migration guides and examples. Build it with `mise run build_documentations`.
 
 ## Skill and examples
 

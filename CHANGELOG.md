@@ -1,3 +1,10 @@
+# 3.0.0 (unreleased)
+
+- Added immutable Sendable DependencyScope with capture, derivation, synchronous/asynchronous run and isolated test/preview caches.
+- Added request-owned shutdown. **Behavior change:** singleton re-registration retires the old instance, invokes its hook and uses the new factory on the next resolution.
+- Factories now execute outside cell locks; concurrent resolution still builds once. Cycles spanning cached cells and uncached test defaults fail fast.
+- Lifecycle contract: stop service use and resolution before replacement or shutdown. Existing dynamic bindings, access-time injection and deployment targets remain unchanged.
+
 # [2.0.0](https://github.com/amine2233/cascade-kit/compare/1.0.0...2.0.0) (2026-10-10)
 
 

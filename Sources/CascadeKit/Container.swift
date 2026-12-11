@@ -35,6 +35,7 @@ public struct Factory<Service: Sendable>: Sendable {
     let onShutdown: (@Sendable (Service) -> Void)?
 }
 
+/// One registration owns its singleton cell and cleanup hook.
 private final class Registration<Value: Sendable>: Sendable {
     let factory: Factory<Value>
     let cell = OnceCell<Value>()
@@ -56,8 +57,9 @@ private struct FactoryKey<K: StorageKey>: StorageKey {
 
 extension Container {
     /// Registers a factory for a service (Vapor calls this `use`).
-    /// Replacing a registration retires its singleton and runs its hook.
-    /// Register and shut down only while resolution and service use are quiescent.
+    /// Replacing a registration retires its initialized singleton and runs its
+    /// shutdown hook, if any. Register and shut down only when resolution and
+    /// use of the affected services are quiescent.
     ///
     ///     app.register(DatabaseKey.self) { _ in PostgresDatabase(url: url) }
     ///     app.register(UserRepoKey.self) { c in
@@ -87,10 +89,12 @@ extension Container {
     /// container bound) so a caller's overrides are never captured in a cached
     /// instance; transient factories see the caller's values.
     ///
-    /// - Note: Factories run **outside** the storage lock, so a factory that
-    ///   recursively `make`s a *different* key cannot deadlock. A singleton is
-    ///   built exactly once even under concurrent first use; concurrent callers
-    ///   wait for the first build. Its `onShutdown` hook runs on `shutdown()`.
+    /// - Note: Factories run outside storage and cell locks. A singleton is
+    ///   built once even under concurrent first use; competing callers wait for
+    ///   publication. Recursive synchronous resolution and cycles spanning
+    ///   concurrent cached-cell builds trap instead of waiting indefinitely.
+    ///   External synchronization (for example, waiting on unrelated work from
+    ///   inside factories) is not part of cycle detection.
     public func resolveIfRegistered<K: StorageKey>(_ key: K.Type) -> K.Value? {
         if let registration = storage.get(FactoryKey<K>.self) {
             let factory = registration.factory
@@ -98,27 +102,14 @@ extension Container {
             case .transient:
                 return build(key, factory, values: DependencyValues.current)
             case .singleton:
-                if let cached = registration.cell.cached {
-                    return cached
-                }
-                ensureNotResolving(key)
-                var root = DependencyValues()
-                root.container = self
-                return registration.cell.value {
-                    build(key, factory, values: root)
+                return registration.cell.value(keyName: String(describing: K.self)) {
+                    var root = DependencyValues()
+                    root.container = self
+                    return build(key, factory, values: root)
                 }
             }
         }
         return parent?.resolveIfRegistered(key)
-    }
-
-    /// Traps if this (container, key) is already being built on the current
-    /// task. Checked before entering a singleton cell.
-    private func ensureNotResolving<K: StorageKey>(_ key: K.Type) {
-        let id = ResolutionID(container: ObjectIdentifier(self), key: ObjectIdentifier(key))
-        guard !ResolutionStack.active.contains(id) else {
-            fatalError("Recursive resolution of \(K.self).")
-        }
     }
 
     /// Runs `factory` with `values` bound.
@@ -127,9 +118,8 @@ extension Container {
         _ factory: Factory<K.Value>,
         values: DependencyValues
     ) -> K.Value {
-        ensureNotResolving(key)
         let id = ResolutionID(container: ObjectIdentifier(self), key: ObjectIdentifier(key))
-        return ResolutionStack.$active.withValue(ResolutionStack.active.union([id])) {
+        return ResolutionStack.withResolution(id, keyName: String(describing: K.self)) {
             DependencyValues.$current.withValue(values) {
                 factory.build(self)
             }
@@ -179,7 +169,9 @@ public final class RequestScope: Container {
         self.parent = application
     }
 
-    /// Drains request-owned services, without shutting down the application.
+    /// Drains request-owned services without shutting down the application.
+    /// Stop resolution and use of affected services before shutdown. Hook order
+    /// is unspecified; the request container can be registered again.
     public func shutdown() {
         storage.shutdownAll()
     }

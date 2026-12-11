@@ -56,7 +56,11 @@ private struct DefaultCacheKey: Hashable {
 private final class DefaultCells: Sendable {
     private let cells = Mutex<[DefaultCacheKey: any Sendable]>([:])
 
-    func value<V: Sendable>(for key: DefaultCacheKey, build: () -> V) -> V {
+    func value<V: Sendable>(
+        for key: DefaultCacheKey,
+        keyName: @autoclosure () -> String,
+        build: () -> V
+    ) -> V {
         let cell = cells.withLock { cells -> OnceCell<V> in
             if let existing = cells[key] as? OnceCell<V> {
                 return existing
@@ -65,7 +69,7 @@ private final class DefaultCells: Sendable {
             cells[key] = created
             return created
         }
-        return cell.value(build: build)
+        return cell.value(keyName: keyName(), build: build)
     }
 }
 
@@ -80,7 +84,8 @@ private let _defaultCells = DefaultCells()
 ///   3. Otherwise the context default (`liveValue`/`previewValue`/`testValue`),
 ///      built once for `.live`/`.preview` per process, and once per
 ///      `withTestDependencies` scope for `.test` (fresh on each read when
-///      `context` is set to `.test` without that scope).
+///      `context` is set to `.test` without that scope). Isolated dependency
+///      scopes have their own cache across all contexts.
 public struct DependencyValues: Sendable {
     /// The values in effect for the current task. Bound by `withDependencies`.
     @TaskLocal public static var current = DependencyValues()
@@ -97,6 +102,8 @@ public struct DependencyValues: Sendable {
 
     /// The `testValue` cache of the enclosing `withTestDependencies` scope.
     private var testDefaults: DefaultCells?
+
+    /// A scope-owned cache, shared by captured and derived values across contexts.
     private var isolatedDefaults: DefaultCells?
 
     public init() {}
@@ -110,42 +117,52 @@ public struct DependencyValues: Sendable {
         testDefaults = DefaultCells()
     }
 
+    /// Starts an isolated default-cache scope without an inherited container.
     mutating func beginIsolatedScope(_ context: DependencyContext) {
         self.context = context
         container = nil
+        testDefaults = nil
         isolatedDefaults = DefaultCells()
     }
 
     /// Reads or writes the value for `key`.
     ///
     /// - Writing stores an explicit override (what `withDependencies` mutates).
-    /// - Reading returns the override if present, else the cached context default.
+    /// - Reading returns the override if present, else a container registration
+    ///   or the context default. Cyclic factory resolution traps.
     public subscript<K: DependencyKey>(_ key: K.Type) -> K.Value {
         get {
-            if let override = storage[ObjectIdentifier(key)] as? K.Value {
+            // An absent entry must not cast to a successful nil when
+            // K.Value itself is Optional.
+            if let stored = storage[ObjectIdentifier(key)], let override = stored as? K.Value {
                 return override
             }
             if let found = container?.resolveIfRegistered(key) {
                 return found
             }
-            // Guard even uncached defaults against recursion.
-            let cells = isolatedDefaults ?? (context == .test ? testDefaults : _defaultCells)
-            let id = ResolutionID(
-                container: cells.map(ObjectIdentifier.init) ?? ObjectIdentifier(DependencyValues.self),
-                key: ObjectIdentifier(key)
-            )
-            guard !ResolutionStack.active.contains(id) else {
-                fatalError("Recursive resolution of \(K.self).")
-            }
-
-            let context = context
-            return ResolutionStack.$active.withValue(ResolutionStack.active.union([id])) {
-                if let cells {
-                    return cells.value(for: DefaultCacheKey(id: ObjectIdentifier(key), context: context)) {
-                        Self.makeDefault(key, context)
+            // Nothing registered: fall back to the context default.
+            let cells: DefaultCells
+            if let isolatedDefaults {
+                cells = isolatedDefaults
+            } else if context == .test {
+                guard let testDefaults else {
+                    let id = ResolutionID(
+                        container: ObjectIdentifier(DependencyValues.self),
+                        key: ObjectIdentifier(key)
+                    )
+                    return ResolutionStack.withResolution(id, keyName: String(describing: K.self)) {
+                        Self.makeDefault(key, self.context)
                     }
                 }
-                return Self.makeDefault(key, context)
+
+                cells = testDefaults
+            } else {
+                cells = _defaultCells
+            }
+            let cacheKey = DefaultCacheKey(id: ObjectIdentifier(key), context: context)
+            let context = context
+            return cells.value(for: cacheKey, keyName: String(describing: K.self)) {
+                Self.makeDefault(key, context)
             }
         }
         set {
@@ -227,23 +244,6 @@ public func withDependencies<R>(
     operation: () async throws -> R
 ) async rethrows -> R {
     try await DependencyScope.capture(mutate).run(isolation: isolation, operation)
-}
-
-/// Binds `values` for the async `operation`, which keeps the caller's actor.
-/// Swift 6.4 deprecates the `isolation:` overload of `withValue` because its
-/// default already runs on the caller's context.
-func bind<R>(
-    _ values: DependencyValues,
-    isolation: isolated (any Actor)?,
-    operation: () async throws -> R
-) async rethrows -> R {
-#if compiler(>=6.4)
-    try await DependencyValues.$current.withValue(values) {
-        try await operation()
-    }
-#else
-    try await DependencyValues.$current.withValue(values, operation: operation, isolation: isolation)
-#endif
 }
 
 /// Test-focused sugar: switches the context to `.test` (so unoverridden keys

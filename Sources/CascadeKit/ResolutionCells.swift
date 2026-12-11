@@ -1,53 +1,108 @@
 import Dispatch
+import Foundation
 import Synchronization
 
-/// A wait graph shared by default and singleton cells. Edges exist only
-/// during synchronous nested resolution, including waits on other threads.
-private enum CellGraph {
-    @TaskLocal static var current: ObjectIdentifier?
-    static let edges = Mutex<[ObjectIdentifier: [ObjectIdentifier: Int]]>([:])
+struct ResolutionID: Hashable {
+    let container: ObjectIdentifier
+    let key: ObjectIdentifier
+}
 
-    static func withEdge<R>(to target: ObjectIdentifier, operation: () -> R) -> R {
-        guard let source = current else { return operation() }
+/// Factories are synchronous: their resolution path belongs to the calling
+/// thread, not an unstructured Task a factory might launch for later work.
+/// Thread-local state is removed when the outermost resolution returns.
+private final class ResolutionPath {
+    var cell: ObjectIdentifier?
+    var active = Set<ResolutionID>()
 
-        edges.withLock { graph in
-            var pending = [target]
-            var visited = Set<ObjectIdentifier>()
-            while let node = pending.popLast() {
-                guard node != source else { fatalError("Cyclic dependency factory resolution.") }
+    private static let threadKey = "CascadeKit.ResolutionPath"
 
-                if visited.insert(node).inserted, let outgoing = graph[node] {
-                    pending.append(contentsOf: outgoing.keys)
-                }
-            }
-            graph[source, default: [:]][target, default: 0] += 1
+    static func withCurrent<R>(_ operation: (ResolutionPath) -> R) -> R {
+        let dictionary = Thread.current.threadDictionary
+        if let current = dictionary[threadKey] as? ResolutionPath {
+            return operation(current)
         }
-        defer {
-            edges.withLock { graph in
-                if let count = graph[source]?[target], count > 1 {
-                    graph[source]?[target] = count - 1
-                } else {
-                    graph[source]?[target] = nil
-                    if graph[source]?.isEmpty == true { graph[source] = nil }
-                }
-            }
-        }
-        return operation()
+
+        let current = ResolutionPath()
+        dictionary[threadKey] = current
+        defer { dictionary.removeObject(forKey: threadKey) }
+        return operation(current)
     }
 }
 
-/// Builds exactly once without executing a factory under a mutex.
+/// Detects recursive resolution even for transient and uncached values.
+enum ResolutionStack {
+    static func withResolution<R>(
+        _ id: ResolutionID,
+        keyName: @autoclosure () -> String,
+        operation: () -> R
+    ) -> R {
+        ResolutionPath.withCurrent { path in
+            guard path.active.insert(id).inserted else {
+                fatalError("Recursive resolution of \(keyName()).")
+            }
+
+            defer { path.active.remove(id) }
+            return operation()
+        }
+    }
+}
+
+/// Shared by container and default cells. A synchronous factory has at most
+/// one outstanding nested cell resolution, so each node has at most one edge.
+/// The graph mutex protects only edge insertion/removal and cycle traversal.
+private enum CellGraph {
+    private static let edges = Mutex<[ObjectIdentifier: ObjectIdentifier]>([:])
+
+    static func withEdge<R>(
+        to target: ObjectIdentifier,
+        keyName: () -> String,
+        operation: () -> R
+    ) -> R {
+        ResolutionPath.withCurrent { path in
+            guard let source = path.cell else { return operation() }
+            guard source != target else {
+                fatalError("Recursive resolution of \(keyName()).")
+            }
+
+            edges.withLock { graph in
+                var node: ObjectIdentifier? = target
+                while let current = node {
+                    guard current != source else {
+                        fatalError("Cyclic dependency factory resolution.")
+                    }
+
+                    node = graph[current]
+                }
+                graph[source] = target
+            }
+            defer { edges.withLock { $0[source] = nil } }
+            return operation()
+        }
+    }
+
+    static func build<R>(cell: ObjectIdentifier, operation: () -> R) -> R {
+        ResolutionPath.withCurrent { path in
+            let previous = path.cell
+            path.cell = cell
+            defer { path.cell = previous }
+            return operation()
+        }
+    }
+}
+
+/// Exactly-once synchronous construction. Only cell state is protected by its
+/// mutex; construction and waiting both happen outside it.
 final class OnceCell<Value: Sendable>: Sendable {
     private enum State: Sendable {
         case empty
-        case building([DispatchSemaphore])
+        case building(DispatchGroup)
         case ready(Value)
         case retired
     }
 
     private enum Action {
-        case build
-        case wait(DispatchSemaphore)
+        case build(DispatchGroup)
+        case wait(DispatchGroup)
         case returnValue(Value)
     }
 
@@ -76,15 +131,15 @@ final class OnceCell<Value: Sendable>: Sendable {
     }
 
     private func nextAction() -> Action {
-        state.withLock { state -> Action in
+        state.withLock { state in
             switch state {
             case .empty:
-                state = .building([])
-                return .build
-            case let .building(waiters):
-                let waiter = DispatchSemaphore(value: 0)
-                state = .building(waiters + [waiter])
-                return .wait(waiter)
+                let group = DispatchGroup()
+                group.enter()
+                state = .building(group)
+                return .build(group)
+            case let .building(group):
+                return .wait(group)
             case let .ready(value):
                 return .returnValue(value)
             case .retired:
@@ -93,44 +148,25 @@ final class OnceCell<Value: Sendable>: Sendable {
         }
     }
 
-    func value(build: () -> Value) -> Value {
+    func value(keyName: @autoclosure () -> String, build: () -> Value) -> Value {
         if let cached { return cached }
+
         let id = ObjectIdentifier(self)
-        return CellGraph.withEdge(to: id) {
-            let action = nextAction()
-            switch action {
-            case let .returnValue(value): return value
-            case let .wait(waiter):
-                waiter.wait()
+        return CellGraph.withEdge(to: id, keyName: keyName) {
+            switch nextAction() {
+            case let .returnValue(value):
+                return value
+            case let .wait(group):
+                group.wait()
                 guard let cached else { fatalError("Dependency cell did not publish its value.") }
 
                 return cached
-            case .build:
-                let created = CellGraph.$current.withValue(id, operation: build)
-                let waiters = state.withLock { state -> [DispatchSemaphore] in
-                    guard case let .building(waiters) = state else {
-                        fatalError("Invalid dependency cell state.")
-                    }
-
-                    state = .ready(created)
-                    return waiters
-                }
-                for waiter in waiters {
-                    waiter.signal()
-                }
+            case let .build(group):
+                let created = CellGraph.build(cell: id, operation: build)
+                state.withLock { $0 = .ready(created) }
+                group.leave()
                 return created
             }
         }
     }
-}
-
-struct ResolutionID: Hashable {
-    let container: ObjectIdentifier
-    let key: ObjectIdentifier
-}
-
-/// The (container, key) factories currently running on this task, so a factory
-/// that resolves its own key fails fast instead of overflowing the stack.
-enum ResolutionStack {
-    @TaskLocal static var active: Set<ResolutionID> = []
 }

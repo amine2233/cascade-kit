@@ -66,7 +66,7 @@ and [ReduxKit integration](Sources/CascadeKit/Documentation.docc/Documentation/A
 
 ## Documentation
 
-The DocC catalog is in `Sources/CascadeKit/Documentation.docc`: a getting started article, a complete guide, a v1 to v2 migration guide and the examples overview. Build it with `mise run build_documentations`.
+The DocC catalog is in `Sources/CascadeKit/Documentation.docc`: a getting started article, a complete guide, architecture documentation, both migration guides and examples. Build it with `mise run build_documentations`.
 
 ## Skill and examples
 

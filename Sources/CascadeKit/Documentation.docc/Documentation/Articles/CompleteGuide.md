@@ -55,9 +55,9 @@ await withTestDependencies {
 
 ## Default value lifetimes
 
-- `liveValue` and `previewValue` are built once per process, even under concurrent first use.
+- By default, `liveValue` and `previewValue` are built once per process, even under concurrent first use; isolated scopes instead use their own fresh default cache.
 - `testValue` is built once per `withTestDependencies` scope. Two reads in one scope return the same instance, so a stateful stub keeps its state. A new scope gets a new instance, and a nested `withDependencies` shares its parent's cache.
-- A default that reads its own key traps with `Recursive resolution of <Key>` instead of overflowing the stack.
+- Bare `.test` without a test or isolated scope stays uncached. Recursive defaults and cycles between cached factories trap instead of overflowing the stack or deadlocking.
 
 ## Scoped overrides
 
@@ -114,6 +114,10 @@ let repository = request.make(UserRepositoryKey.self)
 - A transient service is built on every resolution and has no shutdown.
 - A singleton factory runs under root `DependencyValues`: no overrides, with its own container bound. A caller's override is never captured in a cached instance. A transient factory sees its caller's values.
 
+Lazy initialization runs factories synchronously outside storage and cell locks. Recursive dependency lookups (including uncached test defaults) and cycles spanning concurrent cached builds trap instead of deadlocking; arbitrary external waits are outside cycle detection.
+
+Re-registering an initialized singleton retires it and runs its shutdown hook exactly once, so the next lookup uses the replacement. Stop resolution and service use before re-registering or shutting down. Hooks run outside locks in unspecified order; request shutdown only drains request-owned services, leaving the application untouched.
+
 ### Resolving
 
 | Method | When nothing is registered |
@@ -126,10 +130,11 @@ A factory that resolves its own key traps with `Recursive resolution of <Key>`.
 
 ### Shutdown
 
-`register(_:lifetime:onShutdown:_:)` takes a hook that runs once for each singleton that was built when `shutdown()` is called. Hooks run outside the storage lock.
+`register(_:lifetime:onShutdown:_:)` takes a hook that runs once for each singleton that was built when `shutdown()` is called. Hooks run outside storage and cell locks. Replacing a registration retires its previously built singleton and invokes its hook once; the next lookup uses the new registration. Unbuilt registrations and transient values do not receive singleton hooks. Hook order is unspecified; arrange any dependent teardown explicitly. Stop all use and resolution before replacing registrations or shutting down.
 
 ```swift
-app.shutdown()
+request.shutdown() // request-owned services only
+app.shutdown()     // after all requests and service use have ended
 ```
 
 ## Using both styles together

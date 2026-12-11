@@ -23,11 +23,24 @@ context default --> selected cache --> value
 
 A direct container lookup does not consult explicit dependency overrides. Singleton factories run with root live values bound to their owning container; transient factories inherit caller values. A missing registration returns nil from resolveIfRegistered, throws from resolve, and traps from make. Implicit injection falls back to the selected default. Preview/test defaults still fall back to liveValue unless specialized; provide safe fixtures rather than relying on implicit strictness.
 
+## Creating and restoring a scope
+
+Use `DependencyScope.current` or `DependencyScope.capture()` to snapshot the current bindings. The explicit initializer `DependencyScope(values)` accepts a `DependencyValues` value; use `capture { ... }` to snapshot with local overrides or `derived { ... }` to create a child from a retained scope.
+
+```swift
+let base = DependencyScope.capture { $0.clock = TestClock() }
+let child = base.derived { $0.apiClient = .mock }
+let result = try child.run { try calculate() }
+let response = try await child.run { try await load() }
+```
+
+Capturing the scope does not install it. Use `run` to temporarily install its bindings and restore the caller on success, throw or cancellation.
+
 ## Cache ownership
 
 | Creation | Default cache | Container |
 | --- | --- | --- |
-| Plain values / capture | Process-wide live and preview; bare test uncached | Explicit or inherited |
+| Fresh plain values / capture outside an isolated scope | Process-wide live and preview; bare test uncached | Explicit or inherited |
 | withTestDependencies | New test cache; live and preview remain process-wide | Cleared unless rebound |
 | isolatedPreview / isolatedTest | Fresh cache for every context, keyed by key and context | Cleared unless rebound |
 | derived | Shares parent cache policy and cells | Inherited unless changed |
@@ -57,4 +70,4 @@ Capturing does not initialize dependencies or transfer container ownership. Owne
 
 Both run overloads return generic results and rethrow errors. The async overload preserves caller isolation; cancellation is cooperative and the task-local binding is restored when the operation returns or throws. No new task is created by run.
 
-Cache dictionary locks protect cell lookup only. Cell state locks protect publication, not factory execution. Contending synchronous callers wait for publication. Nested resolution is tracked by task-local identities, and a shared cell wait graph detects dependency cycles spanning concurrent singleton/default builds. Cycles trap rather than returning partial values or deadlocking. Factories should be synchronous, bounded, and must not enqueue work and synchronously wait for it; external blocking or custom container cycles are outside this graph. Cache hits avoid graph traversal; unresolved nested factories incur synchronization and graph search. No strict default policy, global configuration, new lifetime, or framework dependency is introduced.
+Cache dictionary locks protect cell lookup only. Cell state locks protect publication, not factory execution. Contending synchronous callers wait for publication. Synchronous nested resolution is tracked by thread-local identities, and a shared cell wait graph detects dependency cycles spanning concurrent singleton/default builds. This tracking is distinct from the task-local dependency bindings and cannot leak into tasks inherited from a factory. Cycles trap rather than returning partial values or deadlocking. Factories should be synchronous, bounded, and must not enqueue work and synchronously wait for it; external blocking or custom container cycles are outside this graph. Cache hits avoid graph traversal; unresolved nested factories incur synchronization and graph search. No strict default policy, global configuration, new lifetime, or framework dependency is introduced.

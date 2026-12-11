@@ -80,6 +80,7 @@ public final class ServiceStorage: Sendable {
     }
 
     /// Runs every registered value's shutdown hook and empties the store.
+    /// Hook order is unspecified.
     public func shutdownAll() {
         let all = items.withLock { items -> [any AnyStorageValue] in
             let values = Array(items.values)

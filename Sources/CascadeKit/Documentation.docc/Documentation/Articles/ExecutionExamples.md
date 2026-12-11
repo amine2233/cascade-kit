@@ -1,6 +1,6 @@
 # Execution contexts in applications
 
-ReduxKit is independent of CascadeKit. The following application-owned example uses the actual StoreExecutionContext, StoreService, Store.send, Store.binding and Store.run signatures in the neighboring ReduxKit checkout (43b989d). It requires a ReduxKit version that exposes those hooks. It is not a core dependency.
+ReduxKit is independent of CascadeKit. The following application-owned example uses the actual StoreExecutionContext, StoreService, Store.send, Store.binding and Store.run signatures in the neighboring ReduxKit working tree based on commit `3bcb7a4` (including its local, unreleased execution-hook changes). It requires a ReduxKit version that exposes those hooks. It is not a core dependency.
 
 ## Composition target
 
@@ -84,21 +84,17 @@ func makeCustomerStore() -> Store<CustomerState, CustomerAction> {
 }
 
 #Preview("Empty") {
-    let store = withDependencies {
-        $0.context = .preview
-        $0.apiClient = .empty
-    } operation: {
-        makeCustomerStore()
-    }
+    let scope = DependencyScope.isolatedPreview { $0.apiClient = .empty }
+    let store = scope.run { makeCustomerStore() }
     CustomerView(store: store)
 }
 ```
 
-Use isolatedPreview for both previews if their unoverridden defaults must also be independent. The view is constructed outside the binding.
+Both previews use independent default caches and overrides. The view is constructed outside the binding, but the store retains the adapter captured during creation. Existing dynamic creation also works: `withDependencies { $0.context = .preview; $0.apiClient = .mockCustomers } operation: { makeCustomerStore() }` (unoverridden preview defaults are process-wide in this variant).
 
-## View/feature target
+## View/feature code
 
-No CascadeKit import is required here:
+No CascadeKit import is required in this file. If splitting these types into a separate module, expose the appropriate public feature declarations to the composition target:
 
 ```swift
 import SwiftUI
@@ -143,7 +139,7 @@ struct CustomerView: View {
 }
 ```
 
-ReduxKit must invoke its execution hook for sends, binding updates and service runs. CascadeKit alone cannot make arbitrary delayed calls inherit an expired TaskLocal. Service tasks created by Store.run inherit its binding. External callbacks should capture the dependency value or explicitly run the scope; detached tasks never inherit it automatically.
+ReduxKit must invoke its execution hook for sends, binding updates and service runs. CascadeKit alone cannot make arbitrary delayed calls inherit an expired TaskLocal. Service tasks created by Store.run inherit its binding. External callbacks should capture the dependency value or explicitly run the scope; detached tasks never inherit it automatically. The finite stream here is a small example; a real service should handle stream termination, cleanup and cancellation.
 
 ## Other application patterns
 

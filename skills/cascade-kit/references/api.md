@@ -6,8 +6,23 @@ import CascadeKit
 
 ## Declare a dependency
 
+See [Core examples](core-examples.md) for a complete key, accessor, consumer, and tests.
+
 ```swift
+import Foundation
+
 protocol Clock: Sendable { func now() -> Date }
+
+struct ClockSystem: Clock {
+    func now() -> Date { Date() }
+}
+
+struct ClockFixed: Clock {
+    let date: Date
+
+    init(_ date: Date) { self.date = date }
+    func now() -> Date { date }
+}
 
 struct ClockKey: DependencyKey {
     static let liveValue: any Clock = ClockSystem()
@@ -70,10 +85,11 @@ Keys used with containers conform to `StorageKey` (`typealias Value = …`). A `
 ## Bind a container to `@Dependency`
 
 ```swift
-try await withDependencies {
+withDependencies {
     $0.container = app
 } operation: {
-    @Dependency(\.database) var database
+    @Dependency(\.clock) var clock
+    print(clock.now())
 }
 ```
 

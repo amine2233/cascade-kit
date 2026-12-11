@@ -1,47 +1,53 @@
 # SwiftUI apps and libraries
 
-## SwiftUI app
+## Configure a SwiftUI preview
 
-Use `@Dependency` inside `@Observable` models and override in previews and tests.
+A SwiftUI action such as `.task` runs after the view is constructed. Set the binding around the action itself. This example uses `GreetingClient` from the [core examples](core-examples.md) with its declarations placed in the app target.
 
 ```swift
-@Observable
-final class ItemsModel {
-    @ObservationIgnored @Dependency(\.itemsClient) private var client
-    private(set) var items: [Item] = []
+import CascadeKit
+import Observation
+import SwiftUI
 
-    func load() async {
-        items = (try? await client.fetchItems()) ?? []
+@MainActor
+@Observable
+final class GreetingModel {
+    @ObservationIgnored @Dependency(\.greeting) private var client
+    private(set) var title = ""
+
+    func load() {
+        title = client.greeting("Ada")
+    }
+}
+
+struct GreetingView: View {
+    @State private var model = GreetingModel()
+    var previewClient: GreetingClient? = nil
+
+    var body: some View {
+        Text(model.title)
+            .task {
+                withDependencies {
+                    if let previewClient {
+                        $0.context = .preview
+                        $0.greeting = previewClient
+                    }
+                } operation: {
+                    model.load()
+                }
+            }
     }
 }
 
 #Preview {
-    withDependencies {
-        $0.context = .preview
-    } operation: {
-        ItemsView(model: ItemsModel())
-    }
+    GreetingView(previewClient: GreetingClient { "Preview, \($0)" })
 }
 ```
 
-Build long-lived services once at launch with an `AppScope`, and bind it where the app starts:
+For app-owned services, create the `AppScope` at the composition root and bind it around the work that uses it. From v3, a view can receive a `DependencyScope` and use `scope.run { model.load() }` inside its action. See [captured scopes](captured-scopes.md).
 
-```swift
-@main
-struct MyApp: App {
-    let appScope = AppScope()
+## Expose a library dependency
 
-    init() {
-        appScope.register(DatabaseKey.self) { _ in Database() }
-        DependencyValues.current.container = appScope
-    }
-}
-```
-
-`DependencyValues.current` is task-local, so prefer `withDependencies` around the work that needs the container rather than assigning to it. For previews and tests always override with `withDependencies` / `withTestDependencies`.
-
-## Library targets
-
-- Expose services as protocols plus a `DependencyKey` and a `DependencyValues` accessor; do not register on a global container.
-- Let the host app choose live and test values.
-- Keep CascadeKit as a dependency of the library target that declares keys; the app target and the library share the same `DependencyValues`.
+- Put the key and its accessor in the target that owns the service contract. Make both public when consumers in other targets need to override it.
+- Keep host-specific registration at the app's composition root. The host can provide an explicit override or register the same key on a bound container.
+- Use the library's existing initializer-based injection when the dependency is already passed explicitly. Add CascadeKit where scoped substitution is needed.

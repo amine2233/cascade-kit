@@ -55,6 +55,14 @@ private struct FactoryKey<K: StorageKey>: StorageKey {
     typealias Value = Registration<K.Value>
 }
 
+#if compiler(>=6.2)
+/// A storage key whose metatype can be used by a sendable typed factory.
+public typealias FactoryRequirementKey = StorageKey & SendableMetatype
+#else
+/// A storage key used by a typed factory on toolchains without isolated conformances.
+public typealias FactoryRequirementKey = StorageKey
+#endif
+
 extension Container {
     /// Registers a factory for a service (Vapor calls this `use`).
     /// Replacing a registration retires its initialized singleton and runs its
@@ -71,6 +79,18 @@ extension Container {
         onShutdown: (@Sendable (K.Value) -> Void)? = nil,
         _ build: @escaping @Sendable (any Container) -> K.Value
     ) {
+        register(key, lifetime: lifetime, requires: nil, onShutdown: onShutdown, build)
+    }
+
+    /// Registers a factory with its direct, owner-relative container requirements.
+    /// Pass `[]` for a known leaf, or `nil` if the requirements are unknown.
+    public func register<K: StorageKey>(
+        _ key: K.Type,
+        lifetime: ServiceLifetime = .singleton,
+        requires requiredKeys: [any StorageKey.Type]?,
+        onShutdown: (@Sendable (K.Value) -> Void)? = nil,
+        _ build: @escaping @Sendable (any Container) -> K.Value
+    ) {
         let registration = Registration(factory: Factory(
             lifetime: lifetime,
             build: build,
@@ -84,10 +104,31 @@ extension Container {
                 key: key,
                 serviceType: K.Value.self,
                 lifetime: lifetime,
-                hasShutdownHook: onShutdown != nil
+                hasShutdownHook: onShutdown != nil,
+                requiredKeys: requiredKeys?.map { $0 as Any.Type }
             ),
             onShutdown: { $0.shutdown() }
         )
+    }
+
+    /// Registers a factory that receives the values of its declared requirements.
+    /// The requirements are resolved lazily with `make` on the factory's owner.
+    public func register<
+        K: StorageKey, First: FactoryRequirementKey, each Rest: FactoryRequirementKey
+    >(
+        _ key: K.Type,
+        lifetime: ServiceLifetime = .singleton,
+        requires first: First.Type, _ rest: repeat (each Rest).Type,
+        onShutdown: (@Sendable (K.Value) -> Void)? = nil,
+        build: @escaping @Sendable (First.Value, repeat (each Rest).Value) -> K.Value
+    ) {
+        var requiredKeys: [any StorageKey.Type] = [first]
+        for key in repeat each rest {
+            requiredKeys.append(key)
+        }
+        register(key, lifetime: lifetime, requires: requiredKeys, onShutdown: onShutdown) { owner in
+            build(owner.make(first), repeat owner.make(each rest))
+        }
     }
 
     func containsLocalRegistration<K: StorageKey>(_ key: K.Type) -> Bool {

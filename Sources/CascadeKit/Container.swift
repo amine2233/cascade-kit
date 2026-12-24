@@ -80,6 +80,12 @@ extension Container {
             FactoryKey<K>.self,
             to: registration,
             keyDescription: String(describing: key),
+            registration: RegistrationMetadata(
+                key: key,
+                serviceType: K.Value.self,
+                lifetime: lifetime,
+                hasShutdownHook: onShutdown != nil
+            ),
             onShutdown: { $0.shutdown() }
         )
     }

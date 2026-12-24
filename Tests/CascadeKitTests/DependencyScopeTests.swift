@@ -86,6 +86,119 @@ private struct DelayedService: Sendable {
 
 @Suite
 struct DependencyScopeTests {
+    private enum OptionalKey: DependencyKey {
+        static var liveValue: String? {
+            Issue.record("Inspection or explicit nil fell through to a default")
+            return "DEFAULT_VALUE_SENTINEL"
+        }
+    }
+
+    @Test
+    func metadataDescribesCapturedAndDerivedBindings() {
+        let app = AppScope()
+        let request = RequestScope(application: app)
+        let captured = withDependencies {
+            $0.container = request
+            $0.context = .preview
+            $0[NameKey.self] = "captured"
+        } operation: {
+            DependencyScope.current
+        }
+        let inherited = captured.derived { _ in }
+        let changed = captured.derived {
+            $0.container = app
+            $0.context = .test
+            $0[NameKey.self] = "changed"
+            $0[OptionalKey.self] = nil
+        }
+
+        for scope in [captured, inherited] {
+            let metadata = scope.metadata
+            #expect(metadata.containerIdentity == ObjectIdentifier(request))
+            #expect(
+                metadata.containerType.map(ObjectIdentifier.init) == ObjectIdentifier(RequestScope.self))
+            #expect(metadata.context == .preview)
+            #expect(metadata.defaultCachePolicy == .processWide)
+            #expect(
+                metadata.explicitOverrideKeys.map(ObjectIdentifier.init) == [ObjectIdentifier(NameKey.self)]
+            )
+        }
+        let metadata = changed.metadata
+        #expect(metadata.containerIdentity == ObjectIdentifier(app))
+        #expect(metadata.containerType.map(ObjectIdentifier.init) == ObjectIdentifier(AppScope.self))
+        #expect(metadata.context == .test)
+        #expect(metadata.defaultCachePolicy == .uncachedTest)
+        #expect(
+            Set(metadata.explicitOverrideKeys.map(ObjectIdentifier.init)) == [
+                ObjectIdentifier(NameKey.self), ObjectIdentifier(OptionalKey.self),
+            ])
+        #expect(changed.run { DependencyValues.current[OptionalKey.self] } == nil)
+        #expect(captured.run { Consumer().name } == "captured")
+    }
+
+    @Test
+    func metadataDescribesEffectiveDefaultCachePolicies() {
+        let fresh = DependencyScope(DependencyValues())
+        #expect(fresh.metadata.defaultCachePolicy == .processWide)
+        #expect(fresh.metadata.containerIdentity == nil)
+        #expect(fresh.metadata.containerType == nil)
+        #expect(fresh.metadata.explicitOverrideKeys.isEmpty)
+        #expect(fresh.derived { $0.context = .test }.metadata.defaultCachePolicy == .uncachedTest)
+
+        let scoped = withTestDependencies { DependencyScope.current }
+        #expect(scoped.metadata.context == .test)
+        #expect(scoped.metadata.defaultCachePolicy == .scopedTest)
+        #expect(scoped.derived { $0.context = .preview }.metadata.defaultCachePolicy == .processWide)
+
+        let isolated = DependencyScope.isolatedPreview()
+        let changed = isolated.derived { $0.context = .test }
+        #expect(isolated.metadata.defaultCachePolicy == .isolated)
+        #expect(changed.metadata.context == .test)
+        #expect(changed.metadata.defaultCachePolicy == .isolated)
+    }
+
+    @Test
+    func reportsDoNotResolveBindingsAndSortOverrideKeysWithoutAddresses() {
+        let sentinel = "OVERRIDE_VALUE_SENTINEL"
+        let first = DependencyScope(DependencyValues()).derived {
+            $0.container = AppScope()
+            $0[OptionalKey.self] = nil
+            $0[NameKey.self] = sentinel
+        }
+        let second = DependencyScope(DependencyValues()).derived {
+            $0.container = AppScope()
+            $0[NameKey.self] = sentinel
+            $0[OptionalKey.self] = nil
+        }
+        let unresolved = DependencyScope(DependencyValues())
+
+        #expect(first.metadata.containerIdentity != second.metadata.containerIdentity)
+        #expect(first.inspectionDescription == second.inspectionDescription)
+        #expect(!first.inspectionDescription.contains(sentinel))
+        #expect(
+            first.inspectionDescription == """
+                DependencyScope (context: live, default cache: processWide):
+                  Container: CascadeKit.AppScope
+                  Explicit overrides: CascadeKitTests.DependencyScopeTests.OptionalKey, CascadeKitTests.NameKey
+                """)
+        #expect(unresolved.metadata.explicitOverrideKeys.isEmpty)
+        #expect(
+            unresolved.inspectionDescription == """
+                DependencyScope (context: live, default cache: processWide):
+                  Container: <unbound>
+                  Explicit overrides: <empty>
+                """)
+
+        let app = AppScope()
+        app.register(OptionalKey.self) { _ in
+            Issue.record("Scope inspection resolved a factory")
+            return "SERVICE_VALUE_SENTINEL"
+        }
+        let bound = unresolved.derived { $0.container = app }
+        #expect(bound.metadata.containerIdentity == ObjectIdentifier(app))
+        #expect(!bound.inspectionDescription.contains("SERVICE_VALUE_SENTINEL"))
+    }
+
     @Test
     func captureAndDeriveAfterDynamicBinding() throws {
         let consumer = Consumer()

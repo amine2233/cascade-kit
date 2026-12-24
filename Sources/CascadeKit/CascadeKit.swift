@@ -75,6 +75,11 @@ private final class DefaultCells: Sendable {
 
 private let _defaultCells = DefaultCells()
 
+private struct DependencyOverride: Sendable {
+    let key: any DependencyKey.Type
+    let value: any Sendable
+}
+
 /// The current set of dependency values, propagated implicitly down the task
 /// tree (this is `EnvironmentValues` for non-SwiftUI async code).
 ///
@@ -98,7 +103,7 @@ public struct DependencyValues: Sendable {
     public var container: (any Container)?
 
     /// Explicit overrides, keyed on the dependency key's metatype.
-    private var storage: [ObjectIdentifier: any Sendable] = [:]
+    private var storage: [ObjectIdentifier: DependencyOverride] = [:]
 
     /// The `testValue` cache of the enclosing `withTestDependencies` scope.
     private var testDefaults: DefaultCells?
@@ -107,6 +112,29 @@ public struct DependencyValues: Sendable {
     private var isolatedDefaults: DefaultCells?
 
     public init() {}
+
+    private var defaultCache: (policy: DefaultCachePolicy, cells: DefaultCells?) {
+        if let isolatedDefaults {
+            return (.isolated, isolatedDefaults)
+        }
+        if context == .test {
+            if let testDefaults {
+                return (.scopedTest, testDefaults)
+            }
+            return (.uncachedTest, nil)
+        }
+        return (.processWide, _defaultCells)
+    }
+
+    var scopeMetadata: DependencyScopeMetadata {
+        DependencyScopeMetadata(
+            context: context,
+            defaultCachePolicy: defaultCache.policy,
+            containerIdentity: container.map(ObjectIdentifier.init),
+            containerType: container.map { type(of: $0) },
+            explicitOverrideKeys: storage.values.map(\.key)
+        )
+    }
 
     /// Starts a new `.test` scope: unoverridden `testValue`s are built once per
     /// scope, so a stateful stub keeps its state across reads.
@@ -134,30 +162,21 @@ public struct DependencyValues: Sendable {
         get {
             // An absent entry must not cast to a successful nil when
             // K.Value itself is Optional.
-            if let stored = storage[ObjectIdentifier(key)], let override = stored as? K.Value {
+            if let stored = storage[ObjectIdentifier(key)], let override = stored.value as? K.Value {
                 return override
             }
             if let found = container?.resolveIfRegistered(key) {
                 return found
             }
             // Nothing registered: fall back to the context default.
-            let cells: DefaultCells
-            if let isolatedDefaults {
-                cells = isolatedDefaults
-            } else if context == .test {
-                guard let testDefaults else {
-                    let id = ResolutionID(
-                        container: ObjectIdentifier(DependencyValues.self),
-                        key: ObjectIdentifier(key)
-                    )
-                    return ResolutionStack.withResolution(id, keyName: String(describing: K.self)) {
-                        Self.makeDefault(key, self.context)
-                    }
+            guard let cells = defaultCache.cells else {
+                let id = ResolutionID(
+                    container: ObjectIdentifier(DependencyValues.self),
+                    key: ObjectIdentifier(key)
+                )
+                return ResolutionStack.withResolution(id, keyName: String(describing: K.self)) {
+                    Self.makeDefault(key, self.context)
                 }
-
-                cells = testDefaults
-            } else {
-                cells = _defaultCells
             }
             let cacheKey = DefaultCacheKey(id: ObjectIdentifier(key), context: context)
             let context = context
@@ -166,7 +185,7 @@ public struct DependencyValues: Sendable {
             }
         }
         set {
-            storage[ObjectIdentifier(key)] = newValue
+            storage[ObjectIdentifier(key)] = DependencyOverride(key: key, value: newValue)
         }
     }
 

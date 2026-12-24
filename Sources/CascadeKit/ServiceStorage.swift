@@ -18,11 +18,13 @@ public protocol StorageKey {
 /// Type-erased box so a heterogeneous `ServiceStorage` can still run teardown logic.
 private protocol AnyStorageValue: Sendable {
     var keyDescription: String { get }
+    var registration: RegistrationMetadata? { get }
     func shutdown()
 }
 
 private struct StoredValue<T: Sendable>: AnyStorageValue {
     let keyDescription: String
+    let registration: RegistrationMetadata?
     let value: T
     let onShutdown: (@Sendable (T) -> Void)?
     func shutdown() {
@@ -58,6 +60,10 @@ public final class ServiceStorage: Sendable {
         items.withLock { $0.values.map(\.keyDescription) }
     }
 
+    func registrationMetadata() -> [RegistrationMetadata] {
+        items.withLock { $0.values.compactMap(\.registration) }
+    }
+
     /// Stores `value` under `key`, replacing any previous value.
     ///
     /// - Parameter onShutdown: Optional cleanup run when the value is removed
@@ -77,9 +83,15 @@ public final class ServiceStorage: Sendable {
         _ key: Key.Type,
         to value: Key.Value,
         keyDescription: String,
+        registration: RegistrationMetadata? = nil,
         onShutdown: (@Sendable (Key.Value) -> Void)?
     ) {
-        let entry = StoredValue(keyDescription: keyDescription, value: value, onShutdown: onShutdown)
+        let entry = StoredValue(
+            keyDescription: keyDescription,
+            registration: registration,
+            value: value,
+            onShutdown: onShutdown
+        )
         replace(ObjectIdentifier(key), with: entry)
     }
 

@@ -194,9 +194,11 @@ A registration is a factory added with `Container.register`, not a value
 written directly to `ServiceStorage`. A shadowed key still appears in both
 containers. Each container is snapshotted separately, so a walk is not a single
 atomic view of a changing hierarchy. Inspection does not resolve services, run
-defaults or shutdown hooks, or reveal stored values. It cannot tell which
-value a lookup would return (including with custom resolution), what a factory
-depends on, or whether a default has been cached or a configured hook will run.
+defaults or shutdown hooks, or reveal stored values. Registration metadata
+exposes explicitly declared requirements, but inspection cannot infer which
+lookups a factory actually performs or what values those lookups would return,
+including with custom resolution. It also cannot tell whether a default has
+been cached or a configured hook will run.
 
 The runnable `skills/cascade-kit/references/examples/ContainerVisitor` package
 uses the local checkout.

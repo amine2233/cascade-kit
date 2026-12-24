@@ -76,13 +76,17 @@ public struct DeclaredDependencyGraph: Sendable {
         let nodes = scopes.flatMap { scope in
             scope.registrations.map { registration in
                 (
-                    label: inspectionTypeName(registration.key),
+                    label: inspectionTypeName(registration.key).utf8,
                     // Private declaration contexts can distinguish otherwise identical labels.
-                    reflectedName: String(reflecting: registration.key),
+                    reflectedName: String(reflecting: registration.key).utf8,
                     registration: registration
                 )
             }.sorted {
-                ($0.label, $0.reflectedName) < ($1.label, $1.reflectedName)
+                // Swift String comparison can equate distinct Unicode spellings.
+                if $0.label.elementsEqual($1.label) {
+                    return $0.reflectedName.lexicographicallyPrecedes($1.reflectedName)
+                }
+                return $0.label.lexicographicallyPrecedes($1.label)
             }.map { Node(owner: scope.identity, depth: scope.depth, registration: $0.registration) }
         }
         self.nodes = nodes

@@ -363,6 +363,51 @@ struct DeclaredDependencyGraphTests {
                 """)
     }
 
+    private enum Café: StorageKey { typealias Value = String }
+    private enum Café: StorageKey { typealias Value = String }
+
+    @Test
+    func exportsDistinguishCanonicallyEquivalentKeyNames() throws {
+        let composed = Café.self
+        let decomposed = Café.self
+        #expect(ObjectIdentifier(composed) != ObjectIdentifier(decomposed))
+
+        let first = AppScope()
+        first.register(composed, requires: []) { _ in "composed" }
+        first.register(decomposed, requires: []) { _ in "decomposed" }
+        first.register(ConsumerKey.self, requires: [composed]) { _ in "consumer" }
+
+        let second = AppScope()
+        second.register(ConsumerKey.self, requires: [composed]) { _ in "consumer" }
+        second.register(decomposed, requires: []) { _ in "decomposed" }
+        second.register(composed, requires: []) { _ in "composed" }
+
+        let prefix = "CascadeKitTests.DeclaredDependencyGraphTests."
+        let expectedMermaid = """
+            flowchart TD
+              n0["\(prefix)Cafe\u{0301} (depth 0)"]
+              n1["\(prefix)Caf\u{00E9} (depth 0)"]
+              n2["\(prefix)ConsumerKey (depth 0)"]
+              n2 --> n1
+            """
+        let expectedDOT = """
+            digraph Dependencies {
+              n0 [label="\(prefix)Cafe\u{0301} (depth 0)"];
+              n1 [label="\(prefix)Caf\u{00E9} (depth 0)"];
+              n2 [label="\(prefix)ConsumerKey (depth 0)"];
+              n2 -> n1;
+            }
+            """
+        for app in [first, second] {
+            let graph = app.declaredDependencyGraph()
+            let edge = try #require(graph.edges.first)
+            #expect(graph.edges.count == 1)
+            #expect(edge.target.key == ObjectIdentifier(composed))
+            #expect(graph.mermaid().utf8.elementsEqual(expectedMermaid.utf8))
+            #expect(graph.graphvizDOT().utf8.elementsEqual(expectedDOT.utf8))
+        }
+    }
+
     private func exportFixture(reverse: Bool) -> RequestScope {
         let app = AppScope()
         let child = RequestScope(application: app)

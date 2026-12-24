@@ -18,7 +18,7 @@ public struct ContainerMetadata: Sendable {
 
 /// The configuration supplied when registering a factory.
 public struct RegistrationMetadata: Sendable {
-    /// The original key metatype, erased to carry type identity without its `StorageKey` conformance.
+    /// The storage key metatype, erased to carry type identity without its `StorageKey` conformance.
     public let key: Any.Type
     /// The service type declared by the key, whether or not a service has been built.
     public let serviceType: any Sendable.Type

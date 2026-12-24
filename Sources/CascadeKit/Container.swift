@@ -83,6 +83,7 @@ extension Container {
     }
 
     /// Registers a factory with its direct, owner-relative container requirements.
+    /// Requirements use the exact supplied metatypes.
     /// Pass `[]` for a known leaf, or `nil` if the requirements are unknown.
     public func register<K: StorageKey>(
         _ key: K.Type,
@@ -99,9 +100,9 @@ extension Container {
         storage.set(
             FactoryKey<K>.self,
             to: registration,
-            keyDescription: String(describing: key),
+            keyDescription: String(describing: K.self),
             registration: RegistrationMetadata(
-                key: key,
+                key: K.self,
                 serviceType: K.Value.self,
                 lifetime: lifetime,
                 hasShutdownHook: onShutdown != nil,
@@ -113,6 +114,7 @@ extension Container {
 
     /// Registers a factory that receives the values of its declared requirements.
     /// The requirements are resolved lazily with `make` on the factory's owner.
+    /// The graph records the generic key types used by those lookups.
     public func register<
         K: StorageKey, First: FactoryRequirementKey, each Rest: FactoryRequirementKey
     >(
@@ -122,8 +124,8 @@ extension Container {
         onShutdown: (@Sendable (K.Value) -> Void)? = nil,
         build: @escaping @Sendable (First.Value, repeat (each Rest).Value) -> K.Value
     ) {
-        var requiredKeys: [any StorageKey.Type] = [first]
-        for key in repeat each rest {
+        var requiredKeys: [any StorageKey.Type] = [First.self]
+        for key in repeat (each Rest).self {
             requiredKeys.append(key)
         }
         register(key, lifetime: lifetime, requires: requiredKeys, onShutdown: onShutdown) { owner in

@@ -1,5 +1,6 @@
 import CascadeKit
 import CascadeTestingKit
+import Synchronization
 import Testing
 
 private enum OptionalKey: DependencyKey {
@@ -21,8 +22,70 @@ private enum AppServiceKey: StorageKey {
     typealias Value = String
 }
 
+private class BaseServiceKey: StorageKey {
+    typealias Value = String
+}
+
+private final class ChildServiceKey: BaseServiceKey {}
+
 @Suite
 struct DependencyCheckTests {
+    @Test
+    func registrationChecksUseTheGenericStorageKeyRatherThanTheDynamicMetatype() throws {
+        let app = AppScope()
+        let request = RequestScope(application: app)
+        let key: BaseServiceKey.Type = ChildServiceKey.self
+        let factoryCalls = Mutex(0)
+        let shutdowns = Mutex<[String]>([])
+        app.register(
+            key, requires: [],
+            onShutdown: { value in
+                shutdowns.withLock { $0.append(value) }
+            }
+        ) { _ in
+            factoryCalls.withLock { $0 += 1 }
+            return "original"
+        }
+
+        let check = CascadeTesting.checkRegistrations([BaseServiceKey.self, key], in: request)
+        let owner = try #require(check.requirements.first?.owner)
+        #expect(owner.identity == ObjectIdentifier(app))
+        #expect(owner.depth == 1)
+        #expect(check.requirements.last?.owner == nil)
+        #expect(check.diagnostics.count == 1)
+        #expect(check.diagnostics.first?.contains("CascadeTestingKitTests.ChildServiceKey") == true)
+
+        var requiredKeys = RequiredKeysVisitor(requiring: [BaseServiceKey.self, key])
+        request.accept(&requiredKeys)
+        #expect(
+            requiredKeys.missingKeys.map(ObjectIdentifier.init) == [
+                ObjectIdentifier(ChildServiceKey.self)
+            ])
+        var descriptions = ContainerDescriptionVisitor()
+        request.accept(&descriptions)
+        #expect(descriptions.description.contains(": BaseServiceKey"))
+        #expect(!descriptions.description.contains("ChildServiceKey"))
+        #expect(factoryCalls.withLock { $0 } == 0)
+        #expect(shutdowns.withLock { $0.isEmpty })
+
+        #expect(request.resolveIfRegistered(ChildServiceKey.self) == nil)
+        #expect(request.resolveIfRegistered(BaseServiceKey.self) == "original")
+        #expect(request.resolveIfRegistered(key) == "original")
+        #expect(factoryCalls.withLock { $0 } == 1)
+        app.register(
+            BaseServiceKey.self, requires: [],
+            onShutdown: { value in
+                shutdowns.withLock { $0.append(value) }
+            }
+        ) { _ in "replacement" }
+        #expect(shutdowns.withLock { $0 } == ["original"])
+        #expect(request.resolveIfRegistered(key) == "replacement")
+        request.shutdown()
+        #expect(shutdowns.withLock { $0 } == ["original"])
+        app.shutdown()
+        #expect(shutdowns.withLock { $0 } == ["original", "replacement"])
+    }
+
     @Test
     func registrationsReportNearestOwnerAndSearchedChain() throws {
         let app = AppScope()

@@ -8,15 +8,15 @@ Dependency injection for Swift with two setup styles that work together: implici
 - `AppScope`, `RequestScope`, `register` / `make` / `resolve`: explicit scoped container with singleton and transient lifetimes and shutdown hooks.
 - Bind a container with `withDependencies { $0.container = app }` and `@Dependency` returns its registrations.
 - `withDependencies` and `withTestDependencies` for scoped overrides.
-- New in unreleased 3.0.0: `DependencyScope` captures bindings for later execution, including isolated preview/test caches.
-- New in unreleased 3.0.0: Inspect factory registration metadata and captured or derived dependency bindings without resolving services. See the [visitor metadata example](skills/cascade-kit/references/examples/ContainerVisitor/README.md).
+- New in 3.0.0: `DependencyScope` captures bindings for later execution, including isolated preview/test caches.
+- New in 3.0.0: Inspect factory registrations and dependency scopes without resolving services, and validate declared dependency graphs before startup. See the [visitor metadata example](skills/cascade-kit/references/examples/ContainerVisitor/README.md).
 - `ServiceStorage`: thread-safe, type-keyed storage with shutdown hooks.
 
 ## Install
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/amine2233/cascade-kit.git", from: "2.0.0"),
+    .package(url: "https://github.com/amine2233/cascade-kit.git", from: "3.0.0"),
 ],
 ```
 
@@ -48,7 +48,7 @@ await withTestDependencies {
 }
 ```
 
-## Captured execution (v3, unreleased)
+## Captured execution
 
 ```swift
 let scope = DependencyScope.isolatedPreview {
@@ -65,20 +65,11 @@ See the [architecture](Sources/CascadeKit/Documentation.docc/Documentation/Artic
 [v2 migration guide](Sources/CascadeKit/Documentation.docc/Documentation/Articles/MigratingFromV2.md)
 and [ReduxKit integration](Sources/CascadeKit/Documentation.docc/Documentation/Articles/ExecutionExamples.md).
 
-## Isolated app tests (v3, unreleased)
+## Isolated app tests
 
-`CascadeTestingKit` is an opt-in product for test targets in v3. To try it,
-replace the v2 package dependency from [Install](#install) with a local v3
-checkout that contains the product:
-
-```swift
-dependencies: [
-    .package(path: "../cascade-kit"),
-],
-```
-
-Add the product to the test target's dependencies alongside the app feature
-module. If the tests import `CascadeKit` directly, list that product too:
+`CascadeTestingKit` is an opt-in product for test targets in 3.0.0. Add it to
+the test target's dependencies alongside the app feature module. If the tests
+import `CascadeKit` directly, list that product too:
 
 ```swift
 .testTarget(

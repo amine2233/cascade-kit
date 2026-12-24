@@ -32,7 +32,7 @@ swift run --package-path skills/cascade-kit/references/examples/ContainerVisitor
 swift test --package-path skills/cascade-kit/references/examples/ContainerVisitor
 ```
 
-The example uses the local checkout for the unreleased visitor API.
+The example uses the visitor API from the local CascadeKit v3 checkout.
 The text and JSON reports use the same metadata.
 They show the request before the application, with each container's local
 registration counts, lifetimes, and configured shutdown hooks. The captured

@@ -11,6 +11,10 @@ let package = Package(
         .executableTarget(
             name: "container-visitor",
             dependencies: [.product(name: "CascadeKit", package: "cascade-kit")]
+        ),
+        .testTarget(
+            name: "ContainerVisitorExampleTests",
+            dependencies: ["container-visitor", .product(name: "CascadeKit", package: "cascade-kit")]
         )
     ],
     swiftLanguageModes: [.v6]

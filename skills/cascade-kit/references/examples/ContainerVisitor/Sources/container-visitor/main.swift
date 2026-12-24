@@ -18,8 +18,6 @@ precondition(
     "Missing service registrations: \(validation.missingKeys.map { String(reflecting: $0) })"
 )
 
-print(request.inspectionDescription)
-
 let captured = withDependencies {
     $0.container = request
     $0[TraceEnabledKey.self] = true
@@ -32,7 +30,9 @@ let derived = captured.derived {
     $0[TraceLabelKey.self] = nil
 }
 
-print("\nCaptured bindings:")
-print(captured.inspectionDescription)
-print("\nDerived bindings:")
-print(derived.inspectionDescription)
+let report = InspectionReport(container: request, captured: captured, derived: derived)
+if CommandLine.arguments.dropFirst() == ["--json"] {
+    print(try report.json())
+} else {
+    print(report.text)
+}

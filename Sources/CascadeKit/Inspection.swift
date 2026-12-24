@@ -26,6 +26,9 @@ public struct RegistrationMetadata: Sendable {
     public let lifetime: ServiceLifetime
     /// Whether a shutdown hook was supplied, regardless of whether it will run.
     public let hasShutdownHook: Bool
+    /// The required key metatypes, or `nil` if the factory did not declare them.
+    /// An empty array indicates a known leaf. Like `key`, these are type identities.
+    public let requiredKeys: [Any.Type]?
 }
 
 /// The effective cache policy for context defaults in a dependency scope.
@@ -79,10 +82,10 @@ private struct InspectionText: ContainerMetadataVisitor {
     var lines: [String] = []
 
     mutating func visit(_ metadata: ContainerMetadata) {
-        let container = Self.typeName(metadata.containerType)
+        let container = inspectionTypeName(metadata.containerType)
         let registrations = metadata.registrations.map { registration in
-            let key = Self.typeName(registration.key)
-            let service = Self.typeName(registration.serviceType)
+            let key = inspectionTypeName(registration.key)
+            let service = inspectionTypeName(registration.serviceType)
             let hook = registration.hasShutdownHook ? "yes" : "no"
             return (key, "\(service) [\(registration.lifetime), shutdown hook: \(hook)]")
         }.sorted(by: <)
@@ -96,8 +99,8 @@ private struct InspectionText: ContainerMetadataVisitor {
     }
 
     static func describe(_ metadata: DependencyScopeMetadata) -> String {
-        let container = metadata.containerType.map { typeName($0) } ?? "<unbound>"
-        let keys = metadata.explicitOverrideKeys.map { typeName($0) }.sorted()
+        let container = metadata.containerType.map { inspectionTypeName($0) } ?? "<unbound>"
+        let keys = metadata.explicitOverrideKeys.map { inspectionTypeName($0) }.sorted()
         let overrides = keys.isEmpty ? "<empty>" : keys.joined(separator: ", ")
         return """
         DependencyScope (context: \(metadata.context), default cache: \(metadata.defaultCachePolicy)):
@@ -105,9 +108,9 @@ private struct InspectionText: ContainerMetadataVisitor {
           Explicit overrides: \(overrides)
         """
     }
+}
 
-    private static func typeName(_ type: Any.Type) -> String {
-        // Swift reflection can include runtime addresses for private declaration contexts.
-        String(reflecting: type).replacing(/\(unknown context at \$[0-9a-fA-F]+\)\./, with: "")
-    }
+func inspectionTypeName(_ type: Any.Type) -> String {
+    // Swift reflection can include runtime addresses for private declaration contexts.
+    String(reflecting: type).replacing(/\(unknown context at \$[0-9a-fA-F]+\)\./, with: "")
 }

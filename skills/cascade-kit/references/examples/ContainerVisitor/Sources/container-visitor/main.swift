@@ -6,33 +6,41 @@ enum TraceEnabledKey: DependencyKey { static let liveValue = false }
 enum TraceLabelKey: DependencyKey { static let liveValue: String? = nil }
 
 let app = AppScope()
-app.register(DatabaseKey.self, onShutdown: { _ in }) { _ in "main" }
+app.register(DatabaseKey.self, requires: [], onShutdown: { _ in }) { _ in "main" }
 
 let request = RequestScope(application: app)
-request.register(RequestIDKey.self, lifetime: .transient) { _ in "request-42" }
+request.register(RequestIDKey.self, lifetime: .transient, requires: DatabaseKey.self) { database in
+    "\(database)/request-42"
+}
 
-var validation = RequiredKeysVisitor(requiring: [DatabaseKey.self, RequestIDKey.self])
-request.accept(&validation)
+let validation = request.declaredDependencyGraph().validate()
 precondition(
-    validation.missingKeys.isEmpty,
-    "Missing service registrations: \(validation.missingKeys.map { String(reflecting: $0) })"
+    validation.diagnostics.isEmpty && validation.dependencyFirstOrder != nil,
+    "Invalid declared dependency graph: \(validation.diagnostics)"
 )
 
-let captured = withDependencies {
-    $0.container = request
-    $0[TraceEnabledKey.self] = true
-} operation: {
-    DependencyScope.current
-}
-let derived = captured.derived {
-    $0.context = .test
-    $0.container = app
-    $0[TraceLabelKey.self] = nil
-}
-
-let report = InspectionReport(container: request, captured: captured, derived: derived)
-if CommandLine.arguments.dropFirst() == ["--json"] {
-    print(try report.json())
+if CommandLine.arguments.dropFirst() == ["--startup-check"] {
+    print("Declared dependency graph is valid.")
+    print("Resolved request: \(request.make(RequestIDKey.self))")
+    request.shutdown()
+    app.shutdown()
 } else {
-    print(report.text)
+    let captured = withDependencies {
+        $0.container = request
+        $0[TraceEnabledKey.self] = true
+    } operation: {
+        DependencyScope.current
+    }
+    let derived = captured.derived {
+        $0.context = .test
+        $0.container = app
+        $0[TraceLabelKey.self] = nil
+    }
+
+    let report = InspectionReport(container: request, captured: captured, derived: derived)
+    if CommandLine.arguments.dropFirst() == ["--json"] {
+        print(try report.json())
+    } else {
+        print(report.text)
+    }
 }

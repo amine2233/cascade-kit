@@ -18,26 +18,37 @@ extension Container {
     /// Each container's storage is snapshotted separately. The walk stops before
     /// revisiting a container, and callbacks run synchronously outside storage locks.
     public func inspect(_ visitor: inout some ContainerMetadataVisitor) {
+        inspectScopes { visitor.visit($0) }
+    }
+
+    @discardableResult
+    func inspectScopes(_ visit: (ContainerMetadata) -> Void) -> Int? {
         walkScopes { container, depth in
-            let metadata = ContainerMetadata(
+            visit(ContainerMetadata(
                 identity: ObjectIdentifier(container),
                 containerType: type(of: container),
                 depth: depth,
                 registrations: container.storage.registrationMetadata()
-            )
-            visitor.visit(metadata)
+            ))
         }
     }
 
-    private func walkScopes(_ visit: (any Container, Int) -> Void) {
+    @discardableResult
+    private func walkScopes(_ visit: (any Container, Int) -> Void) -> Int? {
         var current: (any Container)? = self
         // Keep visited scopes alive so a computed parent cannot reuse their identities.
-        var visited: [ObjectIdentifier: any Container] = [:]
-        while let container = current,
-              visited.updateValue(container, forKey: ObjectIdentifier(container)) == nil {
-            visit(container, visited.count - 1)
+        var visited: [ObjectIdentifier: (scope: any Container, depth: Int)] = [:]
+        while let container = current {
+            let identity = ObjectIdentifier(container)
+            if let previous = visited[identity] {
+                return previous.depth
+            }
+            let depth = visited.count
+            visited[identity] = (container, depth)
+            visit(container, depth)
             current = container.parent
         }
+        return nil
     }
 }
 

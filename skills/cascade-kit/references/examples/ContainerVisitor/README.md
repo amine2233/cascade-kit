@@ -1,5 +1,29 @@
 # Container visitor example
 
+## Declared dependency startup check
+
+Run from the CascadeKit checkout root:
+
+```sh
+xcrun swift run --package-path skills/cascade-kit/references/examples/ContainerVisitor container-visitor --startup-check
+```
+
+Use `swift` in place of `xcrun swift` on Linux. Expected standard output:
+
+```text
+Declared dependency graph is valid.
+Resolved request: main/request-42
+```
+
+The database factory explicitly declares no requirements. The typed request
+factory declares the database key and receives its value when resolved.
+Before resolving either service, the example checks for diagnostics and an
+acyclic order. This validates declared, owner-relative registration lookups;
+it does not execute factories or validate dynamic lookups, task-local
+overrides, fallback defaults, or custom resolution.
+
+## Metadata reports
+
 Run from the CascadeKit checkout root:
 
 ```sh
@@ -9,8 +33,7 @@ swift test --package-path skills/cascade-kit/references/examples/ContainerVisito
 ```
 
 The example uses the local checkout for the unreleased visitor API.
-`RequiredKeysVisitor` checks that the request ID and database factories are
-registered before work begins. The text and JSON reports use the same metadata.
+The text and JSON reports use the same metadata.
 They show the request before the application, with each container's local
 registration counts, lifetimes, and configured shutdown hooks. The captured
 scope retains the request binding and its explicit trace override after

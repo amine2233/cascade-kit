@@ -78,7 +78,7 @@ The DocC catalog is in `Sources/CascadeKit/Documentation.docc`: a getting starte
 - `HummingbirdTodo`: Hummingbird 2 server.
 - `MCP`: stdio MCP server built on the Swift MCP SDK.
 
-The [visitor metadata example](skills/cascade-kit/references/examples/ContainerVisitor/README.md) runs against the local v3 checkout.
+The [visitor metadata example](skills/cascade-kit/references/examples/ContainerVisitor/README.md) runs against the local v3 checkout and includes a [declared dependency startup check](skills/cascade-kit/references/examples/ContainerVisitor/README.md#declared-dependency-startup-check).
 
 Install the skill into a project for Claude Code, Codex, and Gemini CLI with [skills.sh](https://skills.sh).
 

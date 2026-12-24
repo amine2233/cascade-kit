@@ -22,15 +22,16 @@ Check the consuming project's package pin first. The released v2 examples use `h
 
 ## Examples and references
 
-| Task | Read |
-| --- | --- |
-| Add a service, write tests, or understand the two lookup paths | [Core examples](references/core-examples.md) and [API reference](references/api.md) |
-| Capture, derive, and restore v3 bindings | [Captured scope examples](references/captured-scopes.md) |
-| Inject SwiftUI view models, configure previews, or expose a library dependency | [SwiftUI and libraries](references/swiftui-and-library.md) |
-| Build an ArgumentParser CLI | [CLI package](references/examples/CLI/README.md) |
-| Bind dependencies per Vapor request | [Vapor package](references/examples/VaporServer/README.md) |
-| Bind dependencies around a Hummingbird router | [Hummingbird package](references/examples/HummingbirdTodo/README.md) |
-| Build a stdio MCP server | [MCP package](references/examples/MCP/README.md) |
-| Update renamed v1 APIs | [v1 to v2 migration](references/migration-v1-to-v2.md) |
+| Task                                                                           | Read                                                                                |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| Add a service, write tests, or understand the two lookup paths                 | [Core examples](references/core-examples.md) and [API reference](references/api.md) |
+| Capture, derive, and restore v3 bindings                                       | [Captured scope examples](references/captured-scopes.md)                            |
+| Inject SwiftUI view models, configure previews, or expose a library dependency | [SwiftUI and libraries](references/swiftui-and-library.md)                          |
+| Build an ArgumentParser CLI                                                    | [CLI package](references/examples/CLI/README.md)                                    |
+| Bind dependencies per Vapor request                                            | [Vapor package](references/examples/VaporServer/README.md)                          |
+| Bind dependencies around a Hummingbird router                                  | [Hummingbird package](references/examples/HummingbirdTodo/README.md)                |
+| Build a stdio MCP server                                                       | [MCP package](references/examples/MCP/README.md)                                    |
+| Inspect registrations along a scope chain (local v3 checkout)                  | [Container visitor example](references/examples/ContainerVisitor/README.md)         |
+| Update renamed v1 APIs                                                         | [v1 to v2 migration](references/migration-v1-to-v2.md)                              |
 
 For an existing project, follow its key, accessor, and composition-root conventions. For a new project, use the relevant example's manifest, entry point, and tests. The four complete packages target released v2. Build and test using the consumer's Swift toolchain.

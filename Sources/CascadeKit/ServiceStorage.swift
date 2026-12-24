@@ -17,10 +17,12 @@ public protocol StorageKey {
 
 /// Type-erased box so a heterogeneous `ServiceStorage` can still run teardown logic.
 private protocol AnyStorageValue: Sendable {
+    var keyDescription: String { get }
     func shutdown()
 }
 
 private struct StoredValue<T: Sendable>: AnyStorageValue {
+    let keyDescription: String
     let value: T
     let onShutdown: (@Sendable (T) -> Void)?
     func shutdown() {
@@ -50,6 +52,12 @@ public final class ServiceStorage: Sendable {
         items.withLock { ($0[ObjectIdentifier(key)] as? StoredValue<Key.Value>)?.value }
     }
 
+    /// Returns a snapshot of the key descriptions in this storage, in unspecified order.
+    /// Descriptions are for diagnostics and need not be unique.
+    public func registeredKeyDescriptions() -> [String] {
+        items.withLock { $0.values.map(\.keyDescription) }
+    }
+
     /// Stores `value` under `key`, replacing any previous value.
     ///
     /// - Parameter onShutdown: Optional cleanup run when the value is removed
@@ -62,7 +70,17 @@ public final class ServiceStorage: Sendable {
         to value: Key.Value,
         onShutdown: (@Sendable (Key.Value) -> Void)? = nil
     ) {
-        replace(ObjectIdentifier(key), with: StoredValue(value: value, onShutdown: onShutdown))
+        set(key, to: value, keyDescription: String(describing: key), onShutdown: onShutdown)
+    }
+
+    func set<Key: StorageKey>(
+        _ key: Key.Type,
+        to value: Key.Value,
+        keyDescription: String,
+        onShutdown: (@Sendable (Key.Value) -> Void)?
+    ) {
+        let entry = StoredValue(keyDescription: keyDescription, value: value, onShutdown: onShutdown)
+        replace(ObjectIdentifier(key), with: entry)
     }
 
     /// Removes the value under `key`, running its shutdown hook if it has one.

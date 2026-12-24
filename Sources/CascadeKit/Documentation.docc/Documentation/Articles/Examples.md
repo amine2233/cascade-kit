@@ -1,17 +1,17 @@
 # Examples
 
-Four runnable packages show CascadeKit in a command-line tool, two web servers and an MCP server.
+Four runnable packages show CascadeKit in a command-line tool, two web servers and an MCP server. A fifth shows how to inspect a container hierarchy using the local v3 checkout.
 
 ## Overview
 
-Each example is in `skills/cascade-kit/references/examples/` with its own `Package.swift` that depends on the published package, so the library stays dependency free. They are also the reference templates of the `cascade-kit` agent skill. Every one follows the same shape:
+Each example is in `skills/cascade-kit/references/examples/` with its own `Package.swift`. The CLI, web server, and MCP examples use the published package and follow the same setup:
 
-1. Declare services as ``DependencyKey`` values and expose them on ``DependencyValues``.
-2. Build an ``AppScope`` at the composition root and register the services that need a lifetime or a shutdown hook.
+1. Declare services as `DependencyKey` values and expose them on `DependencyValues`.
+2. Build an `AppScope` at the composition root and register the services that need a lifetime or a shutdown hook.
 3. Bind the container with `withDependencies { $0.container = … }` around the work.
 4. Read services with `@Dependency` and test them with `withTestDependencies`.
 
-Run an example from its directory with `swift run` and test it with `swift test`.
+Run an example from its directory with `swift run`. The four integration examples also have tests you can run with `swift test`.
 
 ## Command-line tool
 
@@ -43,7 +43,7 @@ struct Greet: AsyncParsableCommand {
 
 ## Vapor
 
-`references/examples/VaporServer` shows why the container types are named ``AppScope`` and ``RequestScope``: Vapor already owns `Application` and `Request`. A middleware creates a request scope for each request and binds it, so handlers read `@Dependency` without touching the request.
+`references/examples/VaporServer` shows why the container types are named `AppScope` and `RequestScope`: Vapor already owns `Application` and `Request`. A middleware creates a request scope for each request and binds it, so handlers read `@Dependency` without touching the request.
 
 ```swift
 struct RequestScopeMiddleware: AsyncMiddleware {
@@ -134,6 +134,31 @@ try await withDependencies { $0.container = app } operation: {
 }
 app.shutdown()
 ```
+
+## Inspect a container hierarchy (v3)
+
+Use `ContainerDescriptionVisitor` to see where services are registered without
+running their factories. Starting from a request visits that scope first, then
+its application. Each line lists the keys stored locally in that scope.
+
+```swift
+var visitor = ContainerDescriptionVisitor()
+request.accept(&visitor)
+print(visitor.description)
+```
+
+Use `RequiredKeysVisitor` at the composition root to check whether known service
+keys have factories registered in the current scope or an ancestor. For example:
+
+```swift
+var validation = RequiredKeysVisitor(requiring: [DatabaseKey.self, RequestIDKey.self])
+request.accept(&validation)
+```
+
+Inspect `validation.missingKeys` before starting work. This checks factory
+registration by key type; it does not check task-local overrides or context defaults.
+
+The runnable `references/examples/ContainerVisitor` package uses the local checkout.
 
 ## Notes
 

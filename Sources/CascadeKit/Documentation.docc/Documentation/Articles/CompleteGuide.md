@@ -93,7 +93,7 @@ For retained isolated defaults use `DependencyScope.isolatedPreview()` or `Depen
 
 For app tests, the opt-in `CascadeTestingKit` product adds synchronous and
 asynchronous isolated execution helpers and checks for visible factory registrations
-and explicit overrides. See [Isolated app tests](https://github.com/amine2233/cascade-kit#isolated-app-tests)
+and explicit overrides. See [Isolated app tests](https://github.com/amine2233/cascade-kit#isolated-app-tests-v3-unreleased)
 for the SwiftPM dependency and a runnable Swift Testing example.
 
 ## Containers

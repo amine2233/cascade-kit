@@ -65,11 +65,20 @@ See the [architecture](Sources/CascadeKit/Documentation.docc/Documentation/Artic
 [v2 migration guide](Sources/CascadeKit/Documentation.docc/Documentation/Articles/MigratingFromV2.md)
 and [ReduxKit integration](Sources/CascadeKit/Documentation.docc/Documentation/Articles/ExecutionExamples.md).
 
-## Isolated app tests
+## Isolated app tests (v3, unreleased)
 
-`CascadeTestingKit` is an opt-in product for test targets. Add it to the
-target's dependencies alongside the app feature module. If the tests import
-`CascadeKit` directly, list that product too:
+`CascadeTestingKit` is an opt-in product for test targets in v3. To try it,
+replace the v2 package dependency from [Install](#install) with a local v3
+checkout that contains the product:
+
+```swift
+dependencies: [
+    .package(path: "../cascade-kit"),
+],
+```
+
+Add the product to the test target's dependencies alongside the app feature
+module. If the tests import `CascadeKit` directly, list that product too:
 
 ```swift
 .testTarget(
@@ -95,7 +104,9 @@ Use the checks to verify different parts of the setup before running a feature:
 
 - `checkRegistrations(_:in:)` checks factory visibility from a container via
   the metadata visitor. A found requirement includes the nearest owner's
-  identity, type and depth. The check ignores overrides and fallback defaults.
+  identity, type and depth. The check inspects storage and the parent chain;
+  it does not call custom `Container.resolveIfRegistered` implementations or
+  consider overrides and fallback defaults.
 - `checkOverrides(_:in:)` checks explicit bindings in the current or supplied
   dependency scope. An inherited override or an override set to `nil` counts;
   a registration or a default value does not.

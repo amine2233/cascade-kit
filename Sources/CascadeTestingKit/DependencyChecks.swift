@@ -45,7 +45,10 @@ public struct OverrideCheck: Sendable {
 }
 
 extension CascadeTesting {
-    /// Checks for factories visible from `container` in normal lookup order, without resolving services.
+    /// Checks stored factory registrations from `container` through its parent chain in lookup order.
+    ///
+    /// Matches the exact key metatypes supplied. This check does not resolve services
+    /// or account for custom `Container.resolveIfRegistered` implementations.
     public static func checkRegistrations(
         _ keys: [any StorageKey.Type],
         in container: any Container

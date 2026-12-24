@@ -12,6 +12,10 @@ let package = Package(
         .library(
             name: "CascadeKit",
             targets: ["CascadeKit"]
+        ),
+        .library(
+            name: "CascadeTestingKit",
+            targets: ["CascadeTestingKit"]
         )
     ],
     targets: [
@@ -20,9 +24,17 @@ let package = Package(
         .target(
             name: "CascadeKit"
         ),
+        .target(
+            name: "CascadeTestingKit",
+            dependencies: ["CascadeKit"]
+        ),
         .testTarget(
             name: "CascadeKitTests",
             dependencies: ["CascadeKit"]
+        ),
+        .testTarget(
+            name: "CascadeTestingKitTests",
+            dependencies: ["CascadeKit", "CascadeTestingKit"]
         )
     ],
     swiftLanguageModes: [.v6]

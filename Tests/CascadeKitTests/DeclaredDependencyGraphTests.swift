@@ -14,6 +14,8 @@ struct DeclaredDependencyGraphTests {
     private enum ChildOnlyKey: StorageKey { typealias Value = String }
     private enum BranchAKey: StorageKey { typealias Value = String }
     private enum BranchBKey: StorageKey { typealias Value = String }
+    private class BaseKey: StorageKey { typealias Value = String }
+    private final class ChildKey: BaseKey {}
     private enum MissingKey: DependencyKey {
         static var liveValue: String {
             Issue.record("Inspection evaluated a default")
@@ -108,6 +110,37 @@ struct DeclaredDependencyGraphTests {
         #expect(factoryCalls.withLock { $0 } == 1)
         app.shutdown()
         #expect(shutdowns.withLock { $0 } == ["value:43"])
+    }
+
+    @Test
+    func typedRequirementsUseGenericKeysAndManualRequirementsUseSuppliedIdentities() throws {
+        let app = AppScope()
+        let key: BaseKey.Type = ChildKey.self
+        app.register(BaseKey.self, requires: []) { _ in "base" }
+        app.register(ConsumerKey.self, requires: key, key) { first, second in
+            "\(first):\(second)"
+        }
+        app.register(TransientKey.self, requires: [key]) { _ in
+            Issue.record("Graph inspection ran the manual factory")
+            return "manual"
+        }
+
+        let graph = app.declaredDependencyGraph()
+        let base = try node(BaseKey.self, owner: app, in: graph)
+        let typed = try node(ConsumerKey.self, owner: app, in: graph)
+        let manual = try node(TransientKey.self, owner: app, in: graph)
+        #expect(
+            typed.registration.requiredKeys?.map(ObjectIdentifier.init) == [base.id.key, base.id.key])
+        #expect(graph.edges.contains { $0.source == typed.id && $0.target == base.id })
+        let diagnostics = graph.validate().diagnostics
+        try #require(diagnostics.count == 1)
+        guard case .missingRegistration(let source, let missing) = diagnostics[0] else {
+            Issue.record("Expected only the missing requirement for the manually declared key")
+            return
+        }
+        #expect(source == manual.id)
+        #expect(ObjectIdentifier(missing) == ObjectIdentifier(ChildKey.self))
+        #expect(app.make(ConsumerKey.self) == "base:base")
     }
 
     @Test

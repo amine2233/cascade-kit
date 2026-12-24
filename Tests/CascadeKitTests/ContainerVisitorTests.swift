@@ -31,7 +31,9 @@ struct ContainerVisitorTests {
 
     private final class CustomScope: Container {
         let storage = ServiceStorage()
-        var parent: (any Container)? { self }
+        var parent: (any Container)? {
+            self
+        }
     }
 
     @Test

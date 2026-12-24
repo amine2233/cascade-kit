@@ -13,7 +13,8 @@ extension Container {
         var current: (any Container)? = self
         // Keep visited scopes alive so a computed parent cannot reuse their identities.
         var visited: [ObjectIdentifier: any Container] = [:]
-        while let container = current, visited.updateValue(container, forKey: ObjectIdentifier(container)) == nil {
+        while let container = current,
+              visited.updateValue(container, forKey: ObjectIdentifier(container)) == nil {
             visitor.visit(container)
             current = container.parent
         }
@@ -57,7 +58,7 @@ public struct RequiredKeysVisitor: ContainerVisitor {
 
     /// Creates a visitor that checks the given service keys.
     public init(requiring keys: [any StorageKey.Type]) {
-        missingKeys = keys
+        self.missingKeys = keys
     }
 
     /// Removes keys registered in this scope from the list of missing keys.

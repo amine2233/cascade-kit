@@ -110,7 +110,7 @@ private struct InspectionText: ContainerMetadataVisitor {
     }
 }
 
-func inspectionTypeName(_ type: Any.Type) -> String {
+package func inspectionTypeName(_ type: Any.Type) -> String {
     // Swift reflection can include runtime addresses for private declaration contexts.
     String(reflecting: type).replacing(/\(unknown context at \$[0-9a-fA-F]+\)\./, with: "")
 }

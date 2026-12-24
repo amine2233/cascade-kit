@@ -65,6 +65,70 @@ See the [architecture](Sources/CascadeKit/Documentation.docc/Documentation/Artic
 [v2 migration guide](Sources/CascadeKit/Documentation.docc/Documentation/Articles/MigratingFromV2.md)
 and [ReduxKit integration](Sources/CascadeKit/Documentation.docc/Documentation/Articles/ExecutionExamples.md).
 
+## Isolated app tests
+
+`CascadeTestingKit` is an opt-in product for test targets. Add it to the
+target's dependencies alongside the app feature module. If the tests import
+`CascadeKit` directly, list that product too:
+
+```swift
+.testTarget(
+    name: "MyFeatureTests",
+    dependencies: [
+        "MyFeature",
+        .product(name: "CascadeKit", package: "cascade-kit"),
+        .product(name: "CascadeTestingKit", package: "cascade-kit"),
+    ]
+)
+```
+
+`CascadeTesting.withScope` runs synchronous or async code with fresh test
+fallback caches on each call. The async form runs on the caller's actor, and
+both forms restore the caller's bindings on return or throw. Explicit overrides
+carry over unless replaced, including the identity of reference values. Pass
+`container: app` or `container: request` to bind a container explicitly. An
+override takes precedence over a request registration, which shadows the app
+registration. Container singletons keep their existing ownership and lifetime;
+the caller is responsible for shutting down any supplied containers.
+
+Use the checks to verify different parts of the setup before running a feature:
+
+- `checkRegistrations(_:in:)` checks factory visibility from a container via
+  the metadata visitor. A found requirement includes the nearest owner's
+  identity, type and depth. The check ignores overrides and fallback defaults.
+- `checkOverrides(_:in:)` checks explicit bindings in the current or supplied
+  dependency scope. An inherited override or an override set to `nil` counts;
+  a registration or a default value does not.
+- `declaredDependencyGraph().validate()` checks the core graph's declarations
+  from each factory's owner. `unknownRequirements` means the factory omitted
+  its requirements (`requires: []` declares a known leaf).
+  `missingRegistration` means a declared key has no factory in that owner's
+  lookup chain.
+
+The checks do not run factories, evaluate fallback defaults, or call shutdown
+hooks. They cannot verify arbitrary dynamic dependencies. Use a feature test
+to check actual behavior with your substituted service.
+
+```swift
+let registrations = CascadeTesting.checkRegistrations([InventoryServiceKey.self], in: app)
+let graphDiagnostics = app.declaredDependencyGraph().validate().diagnostics
+#expect(graphDiagnostics.isEmpty)
+
+let result = try await CascadeTesting.withScope(container: app, overrides: {
+    $0.inventoryService = InventoryServiceMock(items: stock)
+}) {
+    let overrides = CascadeTesting.checkOverrides([InventoryServiceKey.self])
+    let diagnostics = registrations.diagnostics + overrides.diagnostics
+    try #require(diagnostics.isEmpty, "\(diagnostics.joined(separator: "\n"))")
+    return try await InventoryFeature().reorderList()
+}
+#expect(result == ["Folders", "Markers"])
+```
+
+See the runnable [inventory feature tests](Tests/CascadeTestingKitTests/InventoryFeatureTests.swift)
+for the complete setup and a missing-registration example:
+`swift test --filter InventoryFeatureTests`.
+
 ## Documentation
 
 The DocC catalog is in `Sources/CascadeKit/Documentation.docc`: a getting started article, a complete guide, architecture documentation, both migration guides and examples. Build it with `mise run build_documentations`.

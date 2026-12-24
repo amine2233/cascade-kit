@@ -215,6 +215,28 @@ struct ContainerVisitorTests {
         #expect(ObjectIdentifier(sameShortName.serviceType) == ObjectIdentifier(Int.self))
     }
 
+#if compiler(>=6.2)
+    private enum IsolatedRegistrationKey: @MainActor StorageKey {
+        typealias Value = String
+    }
+
+    @Test
+    @MainActor
+    func metadataPreservesIsolatedKeyIdentityAcrossActors() async throws {
+        let app = AppScope()
+        app.register(IsolatedRegistrationKey.self) { _ in "isolated" }
+        var visitor = MetadataRecorder()
+        app.inspect(&visitor)
+        let registration = try #require(visitor.scopes.first?.registrations.first)
+
+        let identity = await Task.detached {
+            let keyPath: KeyPath<RegistrationMetadata, Any.Type> = \.key
+            return ObjectIdentifier(registration[keyPath: keyPath])
+        }.value
+        #expect(identity == ObjectIdentifier(IsolatedRegistrationKey.self))
+    }
+#endif
+
     @Test
     func registrationMetadataFollowsReplacementAndDrain() throws {
         let app = AppScope()

@@ -18,9 +18,8 @@ public struct ContainerMetadata: Sendable {
 
 /// The configuration supplied when registering a factory.
 public struct RegistrationMetadata: Sendable {
-    // The metatype is immutable; instances of a StorageKey need not be Sendable.
-    /// The original storage key type used to register the factory.
-    nonisolated(unsafe) public let key: any StorageKey.Type
+    /// The original key metatype, erased to carry type identity without its `StorageKey` conformance.
+    public let key: Any.Type
     /// The service type declared by the key, whether or not a service has been built.
     public let serviceType: any Sendable.Type
     /// The registered factory's lifetime.

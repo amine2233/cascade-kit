@@ -9,6 +9,7 @@ Dependency injection for Swift with two setup styles that work together: implici
 - Bind a container with `withDependencies { $0.container = app }` and `@Dependency` returns its registrations.
 - `withDependencies` and `withTestDependencies` for scoped overrides.
 - New in unreleased 3.0.0: `DependencyScope` captures bindings for later execution, including isolated preview/test caches.
+- New in unreleased 3.0.0: `ContainerVisitor` inspects a container's registrations and its parent chain without resolving services.
 - `ServiceStorage`: thread-safe, type-keyed storage with shutdown hooks.
 
 ## Install
@@ -76,6 +77,8 @@ The DocC catalog is in `Sources/CascadeKit/Documentation.docc`: a getting starte
 - `VaporServer`: Vapor server with a request scope per request.
 - `HummingbirdTodo`: Hummingbird 2 server.
 - `MCP`: stdio MCP server built on the Swift MCP SDK.
+
+The [container visitor example](skills/cascade-kit/references/examples/ContainerVisitor/README.md) runs against the local v3 checkout.
 
 Install the skill into a project for Claude Code, Codex, and Gemini CLI with [skills.sh](https://skills.sh).
 

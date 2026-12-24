@@ -344,7 +344,7 @@ struct ConcurrentResolutionTests {
         let buildCount = builds.count
         #expect(buildCount == 1)
         let direct: Int?? = app.resolveIfRegistered(OptionalResolutionKey.self)
-        #expect(direct == Optional<Int?>.some(nil))
+        #expect(direct == Int??.some(nil))
         // An absent optional override must still reach the default.
         let values = DependencyValues()
         #expect(values[OptionalResolutionKey.self] == 42)

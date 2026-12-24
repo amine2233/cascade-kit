@@ -76,7 +76,16 @@ extension Container {
             build: build,
             onShutdown: onShutdown
         ))
-        storage.set(FactoryKey<K>.self, to: registration, onShutdown: { $0.shutdown() })
+        storage.set(
+            FactoryKey<K>.self,
+            to: registration,
+            keyDescription: String(describing: key),
+            onShutdown: { $0.shutdown() }
+        )
+    }
+
+    func containsLocalRegistration<K: StorageKey>(_ key: K.Type) -> Bool {
+        storage.contains(FactoryKey<K>.self)
     }
 
     /// Resolves a service if one is registered here or on a parent, running its

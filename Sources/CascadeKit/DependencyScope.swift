@@ -14,6 +14,13 @@ public struct DependencyScope: Sendable {
         self.values = values
     }
 
+    /// The stored bindings, without resolving any dependency.
+    ///
+    /// Access takes time proportional to the number of explicit overrides.
+    public var metadata: DependencyScopeMetadata {
+        values.scopeMetadata
+    }
+
     /// Captures the currently bound values.
     public static var current: Self {
         Self(DependencyValues.current)

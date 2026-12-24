@@ -8,14 +8,14 @@ Add the package to your `Package.swift` and depend on the `CascadeKit` product:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/amine2233/cascade-kit.git", from: "2.0.0"),
+    .package(url: "https://github.com/amine2233/cascade-kit.git", from: "3.0.0"),
 ],
 targets: [
     .target(name: "MyApp", dependencies: ["CascadeKit"]),
 ]
 ```
 
-CascadeKit v2 requires iOS 18 or macOS 15 and Swift 6.
+CascadeKit requires iOS 18 or macOS 15 and Swift 6.
 
 ## Declare a dependency
 

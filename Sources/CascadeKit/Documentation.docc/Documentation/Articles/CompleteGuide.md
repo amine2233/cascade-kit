@@ -91,6 +91,11 @@ Task.detached {
 
 For retained isolated defaults use `DependencyScope.isolatedPreview()` or `DependencyScope.isolatedTest()`. See <doc:Architecture> for cache ownership and derivation.
 
+For app tests, the opt-in `CascadeTestingKit` product adds synchronous and
+asynchronous isolated execution helpers and checks for visible factory registrations
+and explicit overrides. See [Isolated app tests](https://github.com/amine2233/cascade-kit#isolated-app-tests)
+for the SwiftPM dependency and a runnable Swift Testing example.
+
 ## Containers
 
 A ``Container`` owns a ``ServiceStorage`` and may fall back to a parent. ``AppScope`` lives for the process; ``RequestScope`` layers per-request state over an application.
@@ -127,6 +132,56 @@ Re-registering an initialized singleton retires it and runs its shutdown hook ex
 | `resolveIfRegistered(_:)` | Returns `nil` |
 
 A factory that resolves its own key traps with `Recursive resolution of <Key>`.
+
+### Validating declared dependencies at startup
+
+Use `requires: []` for a factory with no direct requirements. A closure
+registration can declare an array of key metatypes and perform its own lookups.
+If you omit `requires`, inspection reports the requirements as unknown. Use
+the typed overload to pass required key metatypes directly and receive their
+values in the same order when the factory runs:
+
+```swift
+let app = AppScope()
+app.register(DatabaseKey.self, requires: []) { _ in Database(url: url) }
+app.register(UserRepositoryKey.self, requires: DatabaseKey.self) { database in
+    UserRepositoryPostgres(database: database)
+}
+
+let graph = app.declaredDependencyGraph()
+let validation = graph.validate()
+precondition(validation.diagnostics.isEmpty && validation.dependencyFirstOrder != nil)
+let repository = app.make(UserRepositoryKey.self)
+```
+
+Configure registrations and parent links before taking the snapshot, and
+keep them stable during inspection. The graph captures local factory
+registrations from the starting container and each distinct ancestor.
+Nodes use owner and key metatype identities, so a shadowed parent factory
+remains a separate node. Each edge runs from the dependent factory to the
+nearest matching registration starting at that factory's owner. An ancestor
+factory cannot look down into a child to satisfy a declared requirement.
+
+Validation reports missing registrations, unknown requirements, self-loops,
+declared dependency cycles, and cycles in the parent chain. The
+`dependencyFirstOrder` covers known edges, with each dependency before its
+dependents. It is absent for a declared dependency cycle; missing or unknown
+requirements can still make an otherwise ordered graph incomplete. The
+`mermaid()` and `graphvizDOT()` exports render the same registered nodes and
+known edges with stable rendering-local IDs for equivalent snapshots in the
+same build. Use the validation diagnostics to see which requirements are
+missing or unknown.
+
+Inspection, validation, and export run no factories, fallback defaults,
+custom resolvers, or shutdown hooks. The model describes direct, owner-relative
+container lookups. A singleton's ambient read uses fresh bindings at its
+owner; an inherited transient's ambient read can see a caller-bound child
+container or an explicit override. A direct lookup still starts at the owner
+for either lifetime. Undeclared or conditional lookups, fallback defaults,
+overrides, and custom resolvers can change what happens at runtime. A declared
+cycle is evidence about declarations; a clean report does not guarantee
+resolution will succeed. Runtime cycle checks and teardown behavior still
+apply.
 
 ### Shutdown
 

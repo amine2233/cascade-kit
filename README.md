@@ -8,15 +8,15 @@ Dependency injection for Swift with two setup styles that work together: implici
 - `AppScope`, `RequestScope`, `register` / `make` / `resolve`: explicit scoped container with singleton and transient lifetimes and shutdown hooks.
 - Bind a container with `withDependencies { $0.container = app }` and `@Dependency` returns its registrations.
 - `withDependencies` and `withTestDependencies` for scoped overrides.
-- New in unreleased 3.0.0: `DependencyScope` captures bindings for later execution, including isolated preview/test caches.
-- New in unreleased 3.0.0: `ContainerVisitor` inspects a container's registrations and its parent chain without resolving services.
+- New in 3.0.0: `DependencyScope` captures bindings for later execution, including isolated preview/test caches.
+- New in 3.0.0: Inspect factory registrations and dependency scopes without resolving services, and validate declared dependency graphs before startup. See the [visitor metadata example](skills/cascade-kit/references/examples/ContainerVisitor/README.md).
 - `ServiceStorage`: thread-safe, type-keyed storage with shutdown hooks.
 
 ## Install
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/amine2233/cascade-kit.git", from: "2.0.0"),
+    .package(url: "https://github.com/amine2233/cascade-kit.git", from: "3.0.0"),
 ],
 ```
 
@@ -48,7 +48,7 @@ await withTestDependencies {
 }
 ```
 
-## Captured execution (v3, unreleased)
+## Captured execution
 
 ```swift
 let scope = DependencyScope.isolatedPreview {
@@ -65,6 +65,72 @@ See the [architecture](Sources/CascadeKit/Documentation.docc/Documentation/Artic
 [v2 migration guide](Sources/CascadeKit/Documentation.docc/Documentation/Articles/MigratingFromV2.md)
 and [ReduxKit integration](Sources/CascadeKit/Documentation.docc/Documentation/Articles/ExecutionExamples.md).
 
+## Isolated app tests
+
+`CascadeTestingKit` is an opt-in product for test targets in 3.0.0. Add it to
+the test target's dependencies alongside the app feature module. If the tests
+import `CascadeKit` directly, list that product too:
+
+```swift
+.testTarget(
+    name: "MyFeatureTests",
+    dependencies: [
+        "MyFeature",
+        .product(name: "CascadeKit", package: "cascade-kit"),
+        .product(name: "CascadeTestingKit", package: "cascade-kit"),
+    ]
+)
+```
+
+`CascadeTesting.withScope` runs synchronous or async code with fresh test
+fallback caches on each call. The async form runs on the caller's actor, and
+both forms restore the caller's bindings on return or throw. Explicit overrides
+carry over unless replaced, including the identity of reference values. Pass
+`container: app` or `container: request` to bind a container explicitly. An
+override takes precedence over a request registration, which shadows the app
+registration. Container singletons keep their existing ownership and lifetime;
+the caller is responsible for shutting down any supplied containers.
+
+Use the checks to verify different parts of the setup before running a feature:
+
+- `checkRegistrations(_:in:)` checks factory visibility from a container via
+  the metadata visitor. A found requirement includes the nearest owner's
+  identity, type and depth. The check inspects storage and the parent chain;
+  it does not call custom `Container.resolveIfRegistered` implementations or
+  consider overrides and fallback defaults.
+- `checkOverrides(_:in:)` checks explicit bindings in the current or supplied
+  dependency scope. An inherited override or an override set to `nil` counts;
+  a registration or a default value does not.
+- `declaredDependencyGraph().validate()` checks the core graph's declarations
+  from each factory's owner. `unknownRequirements` means the factory omitted
+  its requirements (`requires: []` declares a known leaf).
+  `missingRegistration` means a declared key has no factory in that owner's
+  lookup chain.
+
+The checks do not run factories, evaluate fallback defaults, or call shutdown
+hooks. They cannot verify arbitrary dynamic dependencies. Use a feature test
+to check actual behavior with your substituted service.
+
+```swift
+let registrations = CascadeTesting.checkRegistrations([InventoryServiceKey.self], in: app)
+let graphDiagnostics = app.declaredDependencyGraph().validate().diagnostics
+#expect(graphDiagnostics.isEmpty)
+
+let result = try await CascadeTesting.withScope(container: app, overrides: {
+    $0.inventoryService = InventoryServiceMock(items: stock)
+}) {
+    let overrides = CascadeTesting.checkOverrides([InventoryServiceKey.self])
+    let diagnostics = registrations.diagnostics + overrides.diagnostics
+    try #require(diagnostics.isEmpty, "\(diagnostics.joined(separator: "\n"))")
+    return try await InventoryFeature().reorderList()
+}
+#expect(result == ["Folders", "Markers"])
+```
+
+See the runnable [inventory feature tests](Tests/CascadeTestingKitTests/InventoryFeatureTests.swift)
+for the complete setup and a missing-registration example:
+`swift test --filter InventoryFeatureTests`.
+
 ## Documentation
 
 The DocC catalog is in `Sources/CascadeKit/Documentation.docc`: a getting started article, a complete guide, architecture documentation, both migration guides and examples. Build it with `mise run build_documentations`.
@@ -78,7 +144,8 @@ The DocC catalog is in `Sources/CascadeKit/Documentation.docc`: a getting starte
 - `HummingbirdTodo`: Hummingbird 2 server.
 - `MCP`: stdio MCP server built on the Swift MCP SDK.
 
-The [container visitor example](skills/cascade-kit/references/examples/ContainerVisitor/README.md) runs against the local v3 checkout.
+The [visitor metadata example](skills/cascade-kit/references/examples/ContainerVisitor/README.md) runs against the local v3 checkout and includes a [declared dependency startup check](skills/cascade-kit/references/examples/ContainerVisitor/README.md#declared-dependency-startup-check).
+The standalone [SwiftGraph validation example](skills/cascade-kit/references/examples/SwiftGraphValidation/README.md) compares both validators on the same declared dependency snapshot.
 
 Install the skill into a project for Claude Code, Codex, and Gemini CLI with [skills.sh](https://skills.sh).
 

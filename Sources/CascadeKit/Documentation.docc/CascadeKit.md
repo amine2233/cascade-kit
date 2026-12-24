@@ -4,7 +4,7 @@ Dependency injection for Swift with two setup styles that work together: implici
 
 ## Overview
 
-This catalog describes version 3.0.0 (unreleased). The latest published release remains 2.0.0.
+This catalog describes CascadeKit 3.0.0.
 
 CascadeKit has one key type and two ways to set it up.
 

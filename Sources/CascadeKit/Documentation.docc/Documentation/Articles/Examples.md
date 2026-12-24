@@ -158,7 +158,50 @@ request.accept(&validation)
 Inspect `validation.missingKeys` before starting work. This checks factory
 registration by key type; it does not check task-local overrides or context defaults.
 
-The runnable `references/examples/ContainerVisitor` package uses the local checkout.
+### Inspect registration metadata and scope bindings
+
+Use `inspectionDescription` for a deterministic debug report. The container
+report starts at the request (depth zero) and follows its parent chain in lookup
+order. It lists each factory's original key type, service type, lifetime, and
+whether a shutdown hook was supplied. To work with typed metadata instead of
+text, pass a `ContainerMetadataVisitor` to `request.inspect(&visitor)`.
+
+```swift
+print(request.inspectionDescription)
+
+let captured = withDependencies {
+    $0.container = request
+} operation: {
+    DependencyScope.current
+}
+let derived = captured.derived {
+    $0.container = app
+    $0.context = .test
+}
+print(captured.inspectionDescription)
+print(derived.inspectionDescription)
+```
+
+`scope.metadata` reports the stored context, effective default-cache policy,
+bound container identity and type (if any), and the types of keys explicitly
+overridden. Explicit overrides are assignments in `DependencyValues`, including
+inherited overrides and optional `nil`. Container registrations and cached
+defaults are not overrides. The default-cache policy can be process-wide, scoped
+to `withTestDependencies`, isolated (even when a derived scope changes context),
+or uncached for test defaults.
+
+A registration is a factory added with `Container.register`, not a value
+written directly to `ServiceStorage`. A shadowed key still appears in both
+containers. Each container is snapshotted separately, so a walk is not a single
+atomic view of a changing hierarchy. Inspection does not resolve services, run
+defaults or shutdown hooks, or reveal stored values. Registration metadata
+exposes explicitly declared requirements, but inspection cannot infer which
+lookups a factory actually performs or what values those lookups would return,
+including with custom resolution. It also cannot tell whether a default has
+been cached or a configured hook will run.
+
+The runnable `skills/cascade-kit/references/examples/ContainerVisitor` package
+uses the local checkout.
 
 ## Notes
 

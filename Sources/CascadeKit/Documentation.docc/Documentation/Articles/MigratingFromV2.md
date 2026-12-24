@@ -1,6 +1,6 @@
 # Migrating from v2 to v3
 
-The next major version after 2.0.0 is 3.0.0 (unreleased). Minimum platforms and existing public APIs are unchanged.
+Minimum platforms and existing public APIs are unchanged in 3.0.0.
 
 ## Delayed execution
 

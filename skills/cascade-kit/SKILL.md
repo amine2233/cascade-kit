@@ -32,6 +32,7 @@ Check the consuming project's package pin first. The released v2 examples use `h
 | Bind dependencies around a Hummingbird router                                  | [Hummingbird package](references/examples/HummingbirdTodo/README.md)                |
 | Build a stdio MCP server                                                       | [MCP package](references/examples/MCP/README.md)                                    |
 | Inspect registrations along a scope chain (local v3 checkout)                  | [Container visitor example](references/examples/ContainerVisitor/README.md)         |
+| Compare declared dependency cycle detection (local v3 checkout)                | [SwiftGraph validation example](references/examples/SwiftGraphValidation/README.md) |
 | Update renamed v1 APIs                                                         | [v1 to v2 migration](references/migration-v1-to-v2.md)                              |
 
 For an existing project, follow its key, accessor, and composition-root conventions. For a new project, use the relevant example's manifest, entry point, and tests. The four complete packages target released v2. Build and test using the consumer's Swift toolchain.
